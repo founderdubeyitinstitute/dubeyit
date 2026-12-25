@@ -1,0 +1,38 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.role == 'admin';
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Public syllabus PDFs & catalog media
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Immutable PDF fee receipts & non-GST invoices
+    match /receipts/{uid}/{fileName} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if false; // Server Admin SDK only
+    }
+
+    // Client project deliverables
+    match /deliverables/{clientUid}/{projectId}/{fileName} {
+      allow read: if isOwner(clientUid) || isAdmin();
+      allow write: if isAdmin() && request.resource.size < 25 * 1024 * 1024;
+    }
+
+    // Deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

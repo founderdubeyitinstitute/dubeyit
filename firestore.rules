@@ -1,0 +1,296 @@
+rules_version = '2';
+
+// =============================================================================
+// DUBEY IT GROUP — DEFENSE-IN-DEPTH FIRESTORE SECURITY RULES
+// Default posture: DENY ALL unless explicitly authorized.
+// Custom Claims required: request.auth.token.role in ['admin', 'student', 'client', 'employee', 'partner']
+// =============================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return isSignedIn() ? request.auth.token.role : null;
+    }
+
+    function isAdmin() {
+      return role() == 'admin';
+    }
+
+    function isEmployee() {
+      return role() == 'employee' || isAdmin();
+    }
+
+    function isStudent() {
+      return role() == 'student';
+    }
+
+    function isClient() {
+      return role() == 'client';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAssignedToBatch(batchId) {
+      return isEmployee() &&
+        exists(/databases/$(database)/documents/batches/$(batchId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/batches/$(batchId)).data.teacherUids;
+    }
+
+    function roleUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'customClaims', 'uid', 'createdAt']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Users Collection (Self-read/safe-update only; NO self-role escalation)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin() || (isEmployee() && resource.data.role == 'student');
+      allow create: if isAdmin() || (
+        isOwner(userId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role in ['student', 'client', 'partner']
+        && !('isAdmin' in request.resource.data)
+      );
+      allow update: if isAdmin() || (isOwner(userId) && roleUnchanged());
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Catalog Collections (Courses, Products, Services, Corporate)
+    // Publicly readable; ONLY admin may create/edit/delete
+    // -------------------------------------------------------------------------
+    match /courses/{courseId} {
+      allow read: if resource.data.published == true || isAdmin() || isEmployee();
+      allow write: if isAdmin();
+    }
+
+    match /products/{productId} {
+      allow read: if resource.data.inStock != null && (resource.data.published == true || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /corporate_programs/{programId} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Batches (Students read their own batch; assigned teachers & admin manage)
+    // -------------------------------------------------------------------------
+    match /batches/{batchId} {
+      allow read: if isAdmin()
+        || (isEmployee() && request.auth.uid in resource.data.teacherUids)
+        || (isStudent() && request.auth.uid in resource.data.studentUids);
+      allow write: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Enrollments (Read-only for student; written strictly by Admin / Server SDK)
+    // -------------------------------------------------------------------------
+    match /enrollments/{enrollmentId} {
+      allow read: if isAdmin()
+        || isOwner(resource.data.studentUid)
+        || (isEmployee() && isAssignedToBatch(resource.data.batchId));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Two-Step Verified Attendance Logs (CRITICAL IMMUTABLE AUDIT TRAIL)
+    // Step 1: Assigned teacher/admin marks status = 'present' | 'absent'
+    // Step 2: ONLY when status == 'present' AND topicSignOffSubmitted == false,
+    //         the student may submit coveredTopics + rating + feedback ONCE.
+    //         No one except admin can alter status or rewrite a signed-off log.
+    // -------------------------------------------------------------------------
+    match /attendance_logs/{logId} {
+      allow read: if isAdmin()
+        || isOwner(resource.data.studentUid)
+        || isOwner(resource.data.teacherUid)
+        || isAssignedToBatch(resource.data.batchId);
+
+      allow create: if isAdmin() || (
+        isEmployee()
+        && request.resource.data.teacherUid == request.auth.uid
+        && request.resource.data.status in ['present', 'absent']
+        && request.resource.data.topicSignOffSubmitted == false
+        && isAssignedToBatch(request.resource.data.batchId)
+      );
+
+      allow update: if isAdmin() || (
+        // Student Step-2 sign-off ONLY once, ONLY if already marked Present
+        isStudent()
+        && isOwner(resource.data.studentUid)
+        && resource.data.status == 'present'
+        && resource.data.topicSignOffSubmitted == false
+        && request.resource.data.topicSignOffSubmitted == true
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['coveredTopics', 'lectureRating', 'lectureFeedback', 'topicSignOffSubmitted', 'signedOffAt', 'confirmedDate'])
+        && request.resource.data.lectureRating is int
+        && request.resource.data.lectureRating >= 1
+        && request.resource.data.lectureRating <= 5
+        && request.resource.data.coveredTopics is list
+        && request.resource.data.coveredTopics.size() > 0
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Employee Daily Attendance (Geo/timestamped Clock-In / Clock-Out)
+    // -------------------------------------------------------------------------
+    match /employee_attendance/{recordId} {
+      allow read: if isAdmin() || isOwner(resource.data.employeeUid);
+      allow create: if isEmployee()
+        && request.resource.data.employeeUid == request.auth.uid
+        && request.resource.data.clockInAt != null;
+      allow update: if isAdmin() || (
+        isEmployee()
+        && isOwner(resource.data.employeeUid)
+        && resource.data.clockOutAt == null
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['clockOutAt', 'clockOutGeo', 'notes', 'totalMinutes'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Leave Requests
+    // -------------------------------------------------------------------------
+    match /leave_requests/{requestId} {
+      allow read: if isAdmin() || isOwner(resource.data.employeeUid);
+      allow create: if isEmployee()
+        && request.resource.data.employeeUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Orders & Client Projects (Store + Software/IoT Services)
+    // -------------------------------------------------------------------------
+    match /orders/{orderId} {
+      allow read: if isAdmin()
+        || isOwner(resource.data.clientUid)
+        || (isEmployee() && request.auth.uid in resource.data.assignedEmployeeUids);
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow read: if isAdmin()
+        || isOwner(resource.data.clientUid)
+        || (isEmployee() && request.auth.uid in resource.data.assignedEmployeeUids);
+      allow update: if isAdmin() || (
+        isEmployee()
+        && request.auth.uid in resource.data.assignedEmployeeUids
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['statusNotes', 'updatedAt', 'currentStage'])
+      );
+      allow create, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Payments (IMMUTABLE — written strictly via Firebase Admin SDK server routes)
+    // -------------------------------------------------------------------------
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || isOwner(resource.data.uid);
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Site-Wide CMS Content (Publicly readable; Admin-only writable)
+    // -------------------------------------------------------------------------
+    match /site_content/{sectionId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Custom Admin-Only Billing Plans (Discounts, Partial Payments & EMI)
+    // Readable by owner (uid) or Admin; ONLY Admin may create/edit/delete
+    // -------------------------------------------------------------------------
+    match /billing_plans/{planId} {
+      allow read: if isAdmin() || isOwner(resource.data.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Referral & Affiliate Partner Program Collections
+    // Partners read only their own records; ONLY Admin approves/modifies payouts
+    // -------------------------------------------------------------------------
+    match /referral_settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /referral_partners/{partnerId} {
+      allow read: if isAdmin() || isOwner(resource.data.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.pendingEarnings == 0
+        && request.resource.data.eligibleEarnings == 0
+        && request.resource.data.paidEarnings == 0;
+      allow update: if isAdmin() || (
+        isOwner(resource.data.uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['upiId', 'bankAccountName', 'bankAccountNumber', 'bankIfsc', 'phone'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /referrals/{referralId} {
+      allow read: if isAdmin() || isOwner(resource.data.partnerUid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /referral_payouts/{payoutId} {
+      allow read: if isAdmin() || isOwner(resource.data.partnerUid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Auth-Gated Syllabus Download Leads
+    // Creatable by authenticated users (for their own uid); Admin-only readable
+    // -------------------------------------------------------------------------
+    match /syllabus_downloads/{downloadId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Leads / Inquiries / Proposals (Create-only via API; Admin reads)
+    // -------------------------------------------------------------------------
+    match /inquiries/{inquiryId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if false; // Always write through Zod-validated rate-limited API route
+    }
+
+    // -------------------------------------------------------------------------
+    // Parent Weekly Notification Logs (Admin & Server SDK only)
+    // -------------------------------------------------------------------------
+    match /notification_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Default Deny-All Fallback
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

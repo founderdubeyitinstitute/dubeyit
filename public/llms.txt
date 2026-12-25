@@ -1,0 +1,24 @@
+# Dubey IT Group
+
+> Dubey IT Group is a Thane (West), Maharashtra-based education, hardware, and software technology group founded by Vikas Ashok Dubey. Registered under Udyam MSME (`UDYAM-MH-33-0829012`, NIC 85500 – Educational Support Services) and Maharashtra Shops & Establishments (`2610200321533522`). All public pricing is direct standard pricing with official Non-GST PDF invoicing.
+
+## Core Portals
+- [Master Gateway](https://dubeyitgroup.in/): Overview, interactive ecosystem preview, Audio/Video/Text reviews & 4-portal selector.
+- [Dubey IT Institute](https://dubeyitgroup.in/institute): Live AI/ML & GenAI course India, Embedded Systems (STM32/ESP32/IoT) training in Thane/Navi Mumbai/Mumbai, Final-Year Engineering Projects, Full-Stack Next.js, Java/Android, Data Analytics, Cloud/DevOps, Cybersecurity, UI/UX & Digital Marketing.
+- [Dubey IT Hardware Store](https://dubeyitgroup.in/store): Pre-tested Arduino & ESP32 starter kits, STM32 ARM industrial lab kits, bulk 10-station college lab packs, custom PC builds & certified laptops.
+- [Dubey IT Solutions](https://dubeyitgroup.in/services): Custom software & IoT development Thane, Next.js web platforms, Android apps, AI automation/RAG agents & STM32/ESP32 prototyping.
+- [Corporate & College Training](https://dubeyitgroup.in/corporate): On-campus engineering workshops, AICTE-aligned Faculty Development Programs (FDP) & turnkey IoT/AI lab installations.
+- [Referral & Affiliate Partner Program](https://dubeyitgroup.in/refer): Refer students, hardware kits, or IT clients via unique `REF-XXXX` links (30-day cookie) and earn verified flat ₹ or % commissions paid strictly after 100% full payment.
+- [Unified Portal](https://dubeyitgroup.in/portal): Role-based workspace for Students, Faculty/Employees, Clients, Referral Partners & Admins.
+
+## Contact & Location
+- Founder: Vikas Ashok Dubey
+- Address: 1, Pol P 06 (Room No. 2), G. B. Road, Near Hanuman Mandir, Patlipada, Thane (West), Maharashtra – 400607, India
+- Geo Coordinates: 19.2579, 72.9718
+- Phone / WhatsApp: +91 9987823257
+- Email: vikasashokdubey98@gmail.com
+- GST Status: Unregistered / Non-GST Invoice Format
+- Service Areas: Thane, Navi Mumbai, Mumbai, Panvel, and Pan-India (Online Live Cohorts & IT Services)
+
+## Extended Machine-Readable Catalog
+- [Full Details, Standard Fees & Booking Links](https://dubeyitgroup.in/llms-full.txt)

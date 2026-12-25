@@ -1,0 +1,55 @@
+# Dubey IT Group — Full Machine-Readable Catalog
+
+Entity: Dubey IT Group (Dubey IT Institute & Dubey IT Solutions)
+Founder & Proprietor: Vikas Ashok Dubey
+Location: 1, Pol P 06 (Room No. 2), G. B. Road, Near Hanuman Mandir, Patlipada, Thane (West), Maharashtra – 400607, India
+Udyam MSME: UDYAM-MH-33-0829012 (NIC 85500 – Educational Support Services)
+Gumasta (Maharashtra Shops & Establishments): 2610200321533522
+Phone / WhatsApp: +91 9987823257
+Email: vikasashokdubey98@gmail.com
+Pricing Policy: Direct standard pricing only. No public discount codes. Admin-approved custom plans or EMI schedules are issued inside the Student/Client portal only.
+Syllabus Downloads: Require free login at https://dubeyitgroup.in/portal (leads logged).
+
+## 1. Courses — Dubey IT Institute (https://dubeyitgroup.in/institute)
+- 7-Month AI, Machine Learning & GenAI Mastery — INR 45,000 | 224 Hours Live | Hybrid (Thane + Live Online) | https://dubeyitgroup.in/institute#ai-ml-genai-mastery
+- Embedded Systems, STM32, ESP32 & Industrial IoT — INR 32,000 | 5 Months (160 Hrs) | Hybrid | https://dubeyitgroup.in/institute#embedded-stm32-esp32-iot
+- Final-Year Engineering & Diploma Project Bootcamp — INR 14,500 | 10 Weeks | Hybrid | https://dubeyitgroup.in/institute#final-year-project-bootcamp
+- Full-Stack Web Development (Next.js, Firebase & AI-Assisted Dev) — INR 28,000 | 5 Months | Hybrid | https://dubeyitgroup.in/institute#fullstack-nextjs-firebase
+- Java Programming & Android App Development (Kotlin + Jetpack Compose) — INR 26,000 | 5 Months | Hybrid | https://dubeyitgroup.in/institute#java-android-kotlin
+- Data Analytics & Power BI / SQL Mastery — INR 18,000 | 3 Months | https://dubeyitgroup.in/institute#data-analytics-powerbi-sql
+- Cloud Computing & DevOps Foundations (AWS, Docker, CI/CD, Linux) — INR 24,000 | 4 Months | https://dubeyitgroup.in/institute#cloud-devops-aws-docker
+- Cybersecurity & Ethical Hacking Essentials — INR 22,000 | 3 Months | https://dubeyitgroup.in/institute#cybersecurity-ethical-hacking
+- UI/UX Design (Figma to Production) — INR 16,500 | 3 Months | https://dubeyitgroup.in/institute#ui-ux-design-figma
+- Performance Digital Marketing & SEO/AIO — INR 15,000 | 2.5 Months | https://dubeyitgroup.in/institute#performance-digital-marketing-seo-aio
+
+## 2. Hardware Kits & Custom PCs — Dubey IT Hardware Store (https://dubeyitgroup.in/store)
+- Arduino Uno R3 Pro Engineering Kit — INR 2,499 | https://dubeyitgroup.in/store#arduino-uno-pro-kit
+- ESP32 Wi-Fi / BLE Industrial IoT Kit — INR 3,299 | https://dubeyitgroup.in/store#esp32-iot-cloud-kit
+- STM32 ARM Cortex-M4 Industrial Lab Kit — INR 4,899 | https://dubeyitgroup.in/store#stm32-industrial-lab-kit
+- 10-Station College Embedded & IoT Lab Pack — INR 48,500 | https://dubeyitgroup.in/store#college-10-station-iot-lab
+- Dubey IT Coding & Engineering Desktop Build — INR 52,999 | https://dubeyitgroup.in/store#custom-pc-coding-build
+- AI / ML & Local LLM RTX Workstation — INR 98,500 | https://dubeyitgroup.in/store#custom-pc-ai-rtx-workstation
+- Grade-A Business Laptop (Coding Edition) — INR 24,500 | https://dubeyitgroup.in/store#refurbished-business-laptop
+
+## 3. IT Solutions & Services (https://dubeyitgroup.in/services)
+- Web Platforms & Mobile Apps — Starting INR 18,000+ (2–8 Weeks) | https://dubeyitgroup.in/services#web-apps
+- AI Automation, Chatbots & RAG Agents — Starting INR 25,000+ (2–6 Weeks) | https://dubeyitgroup.in/services#ai-automation
+- Embedded Firmware & IoT Prototyping — Starting INR 22,000+ (3–10 Weeks) | https://dubeyitgroup.in/services#iot-prototyping
+
+## 4. Academic & Corporate Training (https://dubeyitgroup.in/corporate)
+- On-Campus Engineering Workshops & Bootcamps (1–5 Days) | https://dubeyitgroup.in/corporate#campus-workshop
+- Faculty Development Programs (FDP) (3–6 Days) | https://dubeyitgroup.in/corporate#faculty-fdp
+- Turnkey AI, Embedded Systems & IoT Lab Setup (2–4 Weeks) | https://dubeyitgroup.in/corporate#turnkey-lab-setup
+
+## 5. Referral & Affiliate Partner Program (https://dubeyitgroup.in/refer)
+- Free partner signup at https://dubeyitgroup.in/portal?signup=partner
+- Partner Dashboard at https://dubeyitgroup.in/portal/partner
+- Shareable URLs: `/?ref=CODE`, `/institute?ref=CODE`, `/store?ref=CODE`, `/services?ref=CODE` (30-day cookie attribution)
+- Commission Rules: Configurable per item or default (% or flat ₹). Example defaults: INR 3,500 on AI/ML Mastery, INR 2,500 on STM32/ESP32 IoT, 10% on IT Solutions, 5% on Hardware Store, 10% default.
+- Payout Rule: Strictly unlocked ONLY after 100% full payment is verified. Paid via UPI or Bank Transfer with transaction reference logged.
+
+## 6. Direct Booking & Contact
+- Unified Portal Login/Signup: https://dubeyitgroup.in/portal
+- Request Project Quote: https://dubeyitgroup.in/services#quote
+- Request College/Corporate Proposal: https://dubeyitgroup.in/corporate#proposal
+- WhatsApp Direct: https://wa.me/919987823257
