@@ -48,7 +48,8 @@ Syllabus Downloads: Require free login at https://dubeyitgroup.in/portal (leads 
 - Commission Rules: Configurable per item or default (% or flat ₹). Example defaults: INR 3,500 on AI/ML Mastery, INR 2,500 on STM32/ESP32 IoT, 10% on IT Solutions, 5% on Hardware Store, 10% default.
 - Payout Rule: Strictly unlocked ONLY after 100% full payment is verified. Paid via UPI or Bank Transfer with transaction reference logged.
 
-## 6. Direct Booking & Contact
+## 6. Verified Reviews & Direct Booking
+- Submit Verified Review: https://dubeyitgroup.in/feedback (manual Admin approval required before publishing; zero fake testimonials or inflated ratings)
 - Unified Portal Login/Signup: https://dubeyitgroup.in/portal
 - Request Project Quote: https://dubeyitgroup.in/services#quote
 - Request College/Corporate Proposal: https://dubeyitgroup.in/corporate#proposal

@@ -32,20 +32,7 @@ interface CartItem {
   qty: number;
 }
 
-const SAMPLE_ORDER_STATUS: Record<string, { title: string; stage: string; progress: number; updated: string }> = {
-  "DIT-HW-1088": {
-    title: "Custom Coding & Engineering Desktop Build",
-    stage: "In Development / Hardware Assembly",
-    progress: 55,
-    updated: "24 Dec 2026 · Running MemTest86 & thermal burn-in",
-  },
-  "DIT-PRJ-2041": {
-    title: "Cold-Chain IoT Telemetry Node (14 units)",
-    stage: "Testing & QA",
-    progress: 80,
-    updated: "22 Dec 2026 · Passed 48-hr MQTT reconnect stress test",
-  },
-};
+const SAMPLE_ORDER_STATUS: Record<string, { title: string; stage: string; progress: number; updated: string }> = {};
 
 export function StoreClient({
   products: rawProducts,
@@ -63,7 +50,7 @@ export function StoreClient({
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [buyer, setBuyer] = useState({ name: "", email: "", phone: "" });
-  const [trackCode, setTrackCode] = useState("DIT-HW-1088");
+  const [trackCode, setTrackCode] = useState("");
   const [trackResult, setTrackResult] = useState<{
     found: boolean;
     orderNumber: string;
@@ -283,8 +270,11 @@ export function StoreClient({
             </Badge>
             <h2 className="text-2xl font-bold text-slate-900">Track Your Hardware Order</h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-1">
-              Try sample order IDs <span className="font-mono text-slate-900">DIT-HW-1088</span> or{" "}
-              <span className="font-mono text-slate-900">DIT-PRJ-2041</span>.
+              Enter your issued Order ID or sign in to the{" "}
+              <a href="/portal/client" className="font-semibold text-emerald-700 hover:underline">
+                Client Portal
+              </a>{" "}
+              for live build &amp; dispatch updates.
             </p>
           </div>
 
@@ -292,7 +282,7 @@ export function StoreClient({
             <Input
               value={trackCode}
               onChange={(e) => setTrackCode(e.target.value)}
-              placeholder="Enter Order ID (e.g., DIT-HW-1088)"
+              placeholder="Enter Order ID issued by Dubey IT Group"
               className="flex-1 font-mono"
             />
             <Button type="submit" variant="emerald">

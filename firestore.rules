@@ -279,6 +279,14 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Verified Public Feedback Submissions (Pending until Admin approves)
+    // -------------------------------------------------------------------------
+    match /feedback_submissions/{submissionId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if false; // Always write through Zod-validated rate-limited /api/feedback route
+    }
+
+    // -------------------------------------------------------------------------
     // Parent Weekly Notification Logs (Admin & Server SDK only)
     // -------------------------------------------------------------------------
     match /notification_logs/{logId} {

@@ -118,19 +118,19 @@ export function ReferClient({ settings }: { settings: ReferralSettings }) {
           >
             <div className="flex items-center justify-between">
               <Badge variant="dark" className="border-emerald-400/40 text-emerald-200">
-                Illustrative Earnings Preview
+                Commission Formula Preview
               </Badge>
               <IndianRupee className="h-5 w-5 text-emerald-400" />
             </div>
             <div>
               <p className="text-xs text-slate-400">
-                Referrals enrolled in AI/ML Mastery / month:{" "}
+                Example verified full-payment enrollments:{" "}
                 <strong className="text-white">{referralsCount}</strong>
               </p>
               <input
                 type="range"
                 min={1}
-                max={15}
+                max={10}
                 value={referralsCount}
                 onChange={(e) => setReferralsCount(Number(e.target.value))}
                 className="w-full mt-3 accent-emerald-500"
@@ -138,11 +138,12 @@ export function ReferClient({ settings }: { settings: ReferralSettings }) {
             </div>
             <div className="rounded-xl border border-slate-800 bg-navy-950/80 p-4 text-center">
               <p className="text-[11px] uppercase tracking-wider text-slate-400">
-                Estimated Monthly Commission
+                Rate × Verified Referrals
               </p>
               <p className="text-4xl font-bold text-emerald-300 mt-1">{formatINR(estEarnings)}</p>
               <p className="text-[11px] text-slate-400 mt-1.5">
-                Based on {formatINR(sampleCoursePayout)} flat payout after 100% fee verification
+                Formula: {referralsCount} × {formatINR(sampleCoursePayout)} configured flat rate
+                (illustrative only — not a guarantee or past payout claim)
               </p>
             </div>
             <p className="text-[11px] text-slate-400 flex items-center gap-1.5">

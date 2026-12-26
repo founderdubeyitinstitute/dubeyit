@@ -6,13 +6,13 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/institute", "/store", "/services", "/corporate", "/llms.txt", "/llms-full.txt"],
+        allow: ["/", "/institute", "/store", "/services", "/corporate", "/refer", "/feedback", "/llms.txt", "/llms-full.txt"],
         disallow: ["/api/", "/portal/admin", "/portal/student", "/portal/client", "/portal/employee"],
       },
       // Explicitly welcome AI search / citation crawlers for AIO visibility
       {
         userAgent: ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"],
-        allow: ["/", "/institute", "/store", "/services", "/corporate", "/llms.txt", "/llms-full.txt"],
+        allow: ["/", "/institute", "/store", "/services", "/corporate", "/refer", "/feedback", "/llms.txt", "/llms-full.txt"],
       },
     ],
     sitemap: `${BUSINESS.siteUrl}/sitemap.xml`,

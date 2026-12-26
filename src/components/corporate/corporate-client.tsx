@@ -126,10 +126,11 @@ export function CorporateClient({
         <div className="container space-y-6">
           <div className="max-w-2xl mb-4">
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">
-              Institutional Engagement Programs
+              Live Technical Capabilities &amp; Institutional Blueprints
             </h2>
             <p className="text-sm text-slate-600 mt-1.5">
-              Every engagement is customized to your semester calendar, lab capacity, and batch size.
+              Ready-to-deliver workshop curricula, FDP blueprints, and turnkey lab designs tailored
+              to your semester calendar, lab capacity, and batch size.
             </p>
           </div>
 
@@ -195,8 +196,8 @@ export function CorporateClient({
       <FeedbackShowcase
         items={feedbackItems}
         verticalFilter="Corporate"
-        title="College & Institutional Feedback"
-        subtitle="Hear directly from HODs and department leads who partnered with us."
+        title="Verified Institutional Feedback"
+        subtitle="Genuine feedback submitted by HODs and department leads after partnering with us."
       />
       <FaqSection faqs={faqs} />
       <GroupFooter portalName={BUSINESS.entities.corporate} currentPath="/corporate" />

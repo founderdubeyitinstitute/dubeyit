@@ -263,6 +263,24 @@ export interface FeedbackItem {
   isVisible?: boolean;
 }
 
+export type FeedbackSubmissionStatus = "pending" | "approved" | "rejected";
+
+export interface FeedbackSubmission {
+  id: string;
+  name: string;
+  role: "Student" | "Client" | "Hardware Buyer" | "College / Corporate";
+  roleDetail?: string;
+  vertical: "Institute" | "Store" | "Services" | "Corporate";
+  rating: number; // 1-5
+  type: FeedbackMediaType;
+  quote: string;
+  mediaUrl?: string;
+  status: FeedbackSubmissionStatus;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
 // -----------------------------------------------------------------------------
 // Custom Admin-Only Billing Plans (Discounts, Partial Payments & EMI)
 // -----------------------------------------------------------------------------
@@ -347,6 +365,7 @@ export interface ImpactStatCMS {
   label: string;
   value: number;
   suffix: string;
+  displayValue?: string; // Optional factual text/credential headline (e.g., "100% Live", "MSME & Gumasta")
   description: string;
   isVisible?: boolean;
 }

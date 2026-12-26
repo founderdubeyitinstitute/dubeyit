@@ -176,9 +176,15 @@ export function ServicesClient({
         <div className="container">
           <div className="mb-10">
             <Badge variant="blue" className="mb-2">
-              Selected Delivery Work
+              Live Technical Capabilities &amp; Reference Architectures
             </Badge>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">Built by Dubey IT Solutions</h2>
+            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">
+              Production Architectures We Design &amp; Deploy
+            </h2>
+            <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
+              Explore live systems and reference blueprints showcasing our engineering stack across
+              Next.js platforms, Applied GenAI/RAG, and STM32/ESP32 IoT hardware.
+            </p>
           </div>
 
           <div className="grid gap-6 md:grid-cols-3">
@@ -194,7 +200,7 @@ export function ServicesClient({
                 <p className="text-xs font-medium text-slate-500">{item.client}</p>
                 <p className="text-sm text-slate-700 leading-relaxed flex-1">{item.summary}</p>
                 <p className="rounded-lg bg-emerald-50 border border-emerald-200/70 px-3 py-2 text-xs font-medium text-emerald-800">
-                  Impact: {item.impact}
+                  Capability: {item.impact}
                 </p>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {item.stack.map((s) => (
@@ -232,8 +238,8 @@ export function ServicesClient({
       <FeedbackShowcase
         items={feedbackItems}
         verticalFilter="Services"
-        title="Client Delivery Feedback"
-        subtitle="What startups and businesses say about working with Dubey IT Solutions."
+        title="Verified Client Reviews"
+        subtitle="Genuine feedback from startups and businesses working with Dubey IT Solutions."
       />
       <FaqSection faqs={faqs} />
       <GroupFooter portalName={BUSINESS.entities.solutions} currentPath="/services" />

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Star,
@@ -13,6 +14,9 @@ import {
   Volume2,
   X,
   Sparkles,
+  ShieldCheck,
+  ArrowRight,
+  ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FeedbackItem, FeedbackMediaType } from "@/types";
@@ -48,18 +52,30 @@ function AudioFeedbackPlayer({
   const [playing, setPlaying] = useState(false);
 
   function togglePlay() {
-    if (audioRef.current && item.mediaUrl) {
-      if (playing) {
-        audioRef.current.pause();
-        setPlaying(false);
-      } else {
-        void audioRef.current.play().catch(() => {});
-        setPlaying(true);
-      }
-      return;
+    if (!audioRef.current || !item.mediaUrl) return;
+    if (playing) {
+      audioRef.current.pause();
+      setPlaying(false);
+    } else {
+      void audioRef.current.play().catch(() => {});
+      setPlaying(true);
     }
-    // Interactive animated preview when Founder hasn't uploaded an audio file yet
-    setPlaying((p) => !p);
+  }
+
+  if (!item.mediaUrl) {
+    return (
+      <div
+        className={cn(
+          "rounded-xl border px-3.5 py-2.5 flex items-center gap-2 text-xs",
+          dark
+            ? "border-indigo-500/30 bg-indigo-950/40 text-indigo-200"
+            : "border-indigo-200 bg-indigo-50/60 text-indigo-700"
+        )}
+      >
+        <Mic className="h-3.5 w-3.5 shrink-0" />
+        <span>Verified audio review (transcript shown below)</span>
+      </div>
+    );
   }
 
   return (
@@ -121,17 +137,13 @@ function AudioFeedbackPlayer({
         <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono">
           <span className={dark ? "text-cyan-200 inline-flex items-center gap-1" : "text-indigo-700 inline-flex items-center gap-1"}>
             <Volume2 className="h-3 w-3" />
-            {item.mediaUrl
-              ? playing
-                ? "Playing voice note..."
-                : "Voice feedback ready"
-              : playing
-                ? "Playing transcript preview"
-                : "Verified voice review"}
+            {playing ? "Playing voice note..." : "Verified voice review"}
           </span>
-          <span className={dark ? "text-slate-400" : "text-slate-500"}>
-            {item.duration || "00:48"}
-          </span>
+          {item.duration ? (
+            <span className={dark ? "text-slate-400" : "text-slate-500"}>
+              {item.duration}
+            </span>
+          ) : null}
         </div>
       </div>
     </div>
@@ -169,17 +181,91 @@ export function FeedbackShowcase({
 
   const stats = useMemo(() => {
     const count = visibleItems.length;
-    if (count === 0) return { avg: 5.0, count: 0, fiveStarPct: 100 };
+    if (count === 0) return null;
     const sum = visibleItems.reduce((s, i) => s + i.rating, 0);
     const fiveStars = visibleItems.filter((i) => i.rating === 5).length;
+    const fourStars = visibleItems.filter((i) => i.rating === 4).length;
+    const threeOrLess = visibleItems.filter((i) => i.rating <= 3).length;
     return {
       avg: Number((sum / count).toFixed(1)),
       count,
       fiveStarPct: Math.round((fiveStars / count) * 100),
+      fourStarPct: Math.round((fourStars / count) * 100),
+      threeOrLessPct: Math.round((threeOrLess / count) * 100),
     };
   }, [visibleItems]);
 
-  if (visibleItems.length === 0) return null;
+  if (visibleItems.length === 0 || !stats) {
+    return (
+      <section
+        id="feedback"
+        className={cn(
+          "relative z-10 py-14 sm:py-18",
+          dark
+            ? "border-t border-slate-800/70 bg-navy-950/60"
+            : "border-y border-slate-200 bg-white"
+        )}
+      >
+        <div className="container max-w-4xl">
+          <div
+            className={cn(
+              "rounded-3xl border p-7 sm:p-10 text-center space-y-5",
+              dark
+                ? "border-emerald-500/25 bg-slate-900/75 shadow-xl"
+                : "border-emerald-200 bg-gradient-to-b from-emerald-50/60 to-white shadow-sm"
+            )}
+          >
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[11px] font-semibold uppercase tracking-wider",
+                dark
+                  ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-800"
+              )}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              100% Authentic · Zero Fake Reviews
+            </span>
+
+            <h2
+              className={cn(
+                "text-2xl sm:text-3xl font-bold tracking-tight",
+                dark ? "text-white" : "text-slate-900"
+              )}
+            >
+              Verified Reviews — Launching Our Inaugural Cohort
+            </h2>
+
+            <p
+              className={cn(
+                "text-sm sm:text-base max-w-2xl mx-auto leading-relaxed",
+                dark ? "text-slate-300" : "text-slate-600"
+              )}
+            >
+              We do not display fabricated testimonials or inflated star counts. Every review shown
+              here is submitted directly by real students, hardware buyers, and clients and manually
+              approved before publishing.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <Link
+                href="/feedback"
+                className={cn(
+                  "inline-flex h-11 items-center gap-2 rounded-xl px-6 text-sm font-semibold transition-all shadow-sm",
+                  dark
+                    ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                    : "bg-emerald-600 text-white hover:bg-emerald-700"
+                )}
+              >
+                Submit Your Genuine Experience
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const videoEmbed = activeVideo?.mediaUrl ? getYouTubeEmbedUrl(activeVideo.mediaUrl) : null;
 
@@ -216,9 +302,20 @@ export function FeedbackShowcase({
             >
               {title}
             </h2>
-            <p className={cn("text-sm sm:text-base max-w-2xl", dark ? "text-slate-400" : "text-slate-600")}>
-              {subtitle}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <p className={cn("text-sm sm:text-base max-w-2xl", dark ? "text-slate-400" : "text-slate-600")}>
+                {subtitle}
+              </p>
+              <Link
+                href="/feedback"
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-xs font-semibold hover:underline shrink-0",
+                  dark ? "text-emerald-300" : "text-emerald-700"
+                )}
+              >
+                Share your experience <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
           </div>
 
           <div
@@ -235,19 +332,27 @@ export function FeedbackShowcase({
               </p>
               <div className="flex justify-center gap-0.5 mt-1 text-amber-400">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <Star key={i} className="h-3.5 w-3.5 fill-amber-400" />
+                  <Star
+                    key={i}
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      i < Math.round(stats.avg)
+                        ? "fill-amber-400 text-amber-400"
+                        : "text-slate-400/50"
+                    )}
+                  />
                 ))}
               </div>
               <p className={cn("text-[10px] mt-1", dark ? "text-slate-400" : "text-slate-500")}>
-                {stats.count} verified reviews
+                {stats.count} verified {stats.count === 1 ? "review" : "reviews"}
               </p>
             </div>
 
             <div className="flex-1 space-y-2 text-[11px]">
               {[
                 { label: "5★", pct: stats.fiveStarPct },
-                { label: "4★", pct: Math.max(0, 100 - stats.fiveStarPct) },
-                { label: "≤3★", pct: 0 },
+                { label: "4★", pct: stats.fourStarPct },
+                { label: "≤3★", pct: stats.threeOrLessPct },
               ].map((bar) => (
                 <div key={bar.label} className="flex items-center gap-2">
                   <span className={cn("w-7 font-mono", dark ? "text-slate-400" : "text-slate-600")}>
@@ -391,7 +496,7 @@ export function FeedbackShowcase({
                       <Play className="h-5 w-5 ml-0.5 fill-indigo-700" />
                     </motion.div>
                     <span className="absolute bottom-2.5 left-3 rounded bg-black/65 px-2 py-0.5 text-[10px] font-mono text-white">
-                      Watch Story · {item.duration || "01:15"}
+                      {item.duration ? `Watch Story · ${item.duration}` : "Watch Video Review"}
                     </span>
                   </button>
                 ) : null}

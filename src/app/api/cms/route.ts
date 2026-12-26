@@ -94,6 +94,7 @@ export async function PUT(request: Request) {
     if (parsedSection.data === "store") revalidatePath("/store");
     if (parsedSection.data === "services") revalidatePath("/services");
     if (parsedSection.data === "corporate") revalidatePath("/corporate");
+    if (parsedSection.data === "contact") revalidatePath("/feedback");
 
     return NextResponse.json({
       ok: true,

@@ -18,6 +18,10 @@ import {
   Mic,
   Video,
   MessageSquareQuote,
+  CheckCircle2,
+  XCircle,
+  Copy,
+  RefreshCw,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -37,6 +41,7 @@ import type {
   CoursesCMS,
   FeedbackItem,
   FeedbackMediaType,
+  FeedbackSubmission,
   HomepageCMS,
   HomepageSectionVisibility,
   Product,
@@ -99,6 +104,23 @@ export function SiteCmsManager() {
   });
   const [contactCms, setContactCms] = useState<ContactCMS>(DEFAULT_CONTACT_CMS);
   const [editingCourseIdx, setEditingCourseIdx] = useState<number>(0);
+  const [submissions, setSubmissions] = useState<FeedbackSubmission[]>([]);
+  const [loadingSubmissions, setLoadingSubmissions] = useState(false);
+  const [moderatingId, setModeratingId] = useState<string | null>(null);
+
+  async function loadFeedbackSubmissions() {
+    setLoadingSubmissions(true);
+    try {
+      const res = await fetch("/api/feedback", { credentials: "include" });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (Array.isArray(d.submissions)) setSubmissions(d.submissions);
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setLoadingSubmissions(false);
+    }
+  }
 
   useEffect(() => {
     fetch("/api/cms")
@@ -112,7 +134,52 @@ export function SiteCmsManager() {
         if (d.contact) setContactCms(d.contact);
       })
       .catch(() => {});
+    void loadFeedbackSubmissions();
   }, []);
+
+  async function moderateSubmission(id: string, action: "approve" | "reject") {
+    setModeratingId(id);
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ id, action }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        toast({ title: "Moderation failed", description: result.error, kind: "error" });
+        return;
+      }
+      setSubmissions((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, status: result.status } : s))
+      );
+      if (action === "approve" && result.publishedItem) {
+        setHomepage((prev) => ({
+          ...prev,
+          feedbackItems: [
+            result.publishedItem as FeedbackItem,
+            ...(prev.feedbackItems || []).filter((f) => f.id !== result.publishedItem.id),
+          ],
+        }));
+      }
+      toast({
+        title: action === "approve" ? "Review approved & published live!" : "Review rejected",
+        description: result.message,
+        kind: "success",
+      });
+    } catch {
+      toast({ title: "Network error moderating feedback", kind: "error" });
+    } finally {
+      setModeratingId(null);
+    }
+  }
+
+  function copyFeedbackLink() {
+    const url = `${window.location.origin}/feedback`;
+    void navigator.clipboard?.writeText(url);
+    toast({ title: "Copied /feedback link!", description: url, kind: "success" });
+  }
 
   async function saveSection(section: SiteContentSection, data: unknown) {
     setSaving(true);
@@ -412,18 +479,128 @@ export function SiteCmsManager() {
               </div>
             </div>
 
-            {/* Multi-format Feedback Wall CMS */}
+            {/* Editable Impact Metrics / Trust Counters */}
             <div className="space-y-3 border-t border-slate-100 pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">
-                    Audio / Video / Text Feedback Wall ({feedbackItems.length})
+                    Impact &amp; Trust Counters ({homepage.impactStats.length})
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Attach MP3/WAV audio or YouTube/MP4 video URLs, or hide/show any review instantly.
+                    Display 100% factual credentials now, and update real student/project counts manually as they grow. Leave Headline empty to animate numeric Value + Suffix.
+                  </p>
+                </div>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                {homepage.impactStats.map((stat, idx) => (
+                  <div
+                    key={stat.id}
+                    className={cn(
+                      "rounded-xl border p-4 space-y-2.5",
+                      stat.isVisible === false
+                        ? "border-dashed border-slate-300 bg-slate-100/70 opacity-75"
+                        : "border-slate-200 bg-slate-50/60"
+                    )}
+                  >
+                    <div className="flex items-center justify-between">
+                      <Badge variant="default">METRIC {idx + 1}</Badge>
+                      <VisibilityToggle
+                        visible={stat.isVisible !== false}
+                        onToggle={() => {
+                          const next = [...homepage.impactStats];
+                          next[idx] = { ...stat, isVisible: stat.isVisible === false };
+                          setHomepage({ ...homepage, impactStats: next });
+                        }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="col-span-2 space-y-1">
+                        <Label className="text-[10px]">Display Headline (e.g. 224 Hours, 100% Live)</Label>
+                        <Input
+                          value={stat.displayValue || ""}
+                          placeholder="e.g., 224 Hours"
+                          className="text-xs font-semibold"
+                          onChange={(e) => {
+                            const next = [...homepage.impactStats];
+                            next[idx] = { ...stat, displayValue: e.target.value };
+                            setHomepage({ ...homepage, impactStats: next });
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[10px]">Numeric Value</Label>
+                        <Input
+                          type="number"
+                          value={stat.value}
+                          className="text-xs"
+                          onChange={(e) => {
+                            const next = [...homepage.impactStats];
+                            next[idx] = { ...stat, value: Number(e.target.value) };
+                            setHomepage({ ...homepage, impactStats: next });
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="col-span-2 space-y-1">
+                        <Label className="text-[10px]">Metric Label</Label>
+                        <Input
+                          value={stat.label}
+                          className="text-xs"
+                          onChange={(e) => {
+                            const next = [...homepage.impactStats];
+                            next[idx] = { ...stat, label: e.target.value };
+                            setHomepage({ ...homepage, impactStats: next });
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[10px]">Suffix</Label>
+                        <Input
+                          value={stat.suffix}
+                          placeholder="+ / %"
+                          className="text-xs"
+                          onChange={(e) => {
+                            const next = [...homepage.impactStats];
+                            next[idx] = { ...stat, suffix: e.target.value };
+                            setHomepage({ ...homepage, impactStats: next });
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <Input
+                      value={stat.description}
+                      placeholder="Short factual description"
+                      className="text-xs"
+                      onChange={(e) => {
+                        const next = [...homepage.impactStats];
+                        next[idx] = { ...stat, description: e.target.value };
+                        setHomepage({ ...homepage, impactStats: next });
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Multi-format Feedback Wall CMS + Pending Submissions Queue */}
+            <div id="cms-feedback" className="space-y-4 border-t border-slate-100 pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Feedback Moderation &amp; Published Reviews ({feedbackItems.length})
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Share <code>/feedback</code> on WhatsApp. Reviews appear publicly ONLY after you approve them here.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
+                  <Button type="button" size="sm" variant="outline" onClick={copyFeedbackLink}>
+                    <Copy className="h-3.5 w-3.5" /> Copy /feedback Link
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void loadFeedbackSubmissions()}>
+                    <RefreshCw className={cn("h-3.5 w-3.5", loadingSubmissions && "animate-spin")} /> Refresh Queue
+                  </Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => addFeedbackItem("text")}>
                     <MessageSquareQuote className="h-3.5 w-3.5" /> + Text
                   </Button>
@@ -434,6 +611,74 @@ export function SiteCmsManager() {
                     <Video className="h-3.5 w-3.5" /> + Video
                   </Button>
                 </div>
+              </div>
+
+              {/* Pending User Submissions Queue (`feedback_submissions`) */}
+              <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                    Pending Review Queue ({submissions.filter((s) => s.status === "pending").length} pending · {submissions.length} total)
+                  </p>
+                </div>
+                {submissions.length === 0 ? (
+                  <p className="text-xs text-amber-900/75">
+                    No submissions yet. Share <code>/feedback</code> with real students, hardware buyers, or clients to collect verified reviews.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {submissions.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="rounded-lg border border-amber-200 bg-white p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-slate-900">{sub.name}</span>
+                            <Badge variant={sub.status === "approved" ? "emerald" : sub.status === "rejected" ? "slate" : "amber"}>
+                              {sub.status.toUpperCase()}
+                            </Badge>
+                            <span className="text-[11px] text-slate-500">
+                              {sub.role}{sub.roleDetail ? ` · ${sub.roleDetail}` : ""} · {sub.rating}/5★ · {sub.type}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 leading-relaxed">&ldquo;{sub.quote}&rdquo;</p>
+                          {sub.mediaUrl ? (
+                            <a
+                              href={sub.mediaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block text-[11px] font-mono text-indigo-600 hover:underline truncate max-w-md"
+                            >
+                              {sub.mediaUrl}
+                            </a>
+                          ) : null}
+                        </div>
+                        {sub.status === "pending" ? (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="emerald"
+                              disabled={moderatingId === sub.id}
+                              onClick={() => void moderateSubmission(sub.id, "approve")}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Publish
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={moderatingId === sub.id}
+                              onClick={() => void moderateSubmission(sub.id, "reject")}
+                            >
+                              <XCircle className="h-3.5 w-3.5 text-rose-500" /> Reject
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">

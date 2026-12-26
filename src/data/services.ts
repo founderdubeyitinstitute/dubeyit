@@ -63,29 +63,32 @@ export const SEEDED_SERVICES: ServiceOffering[] = [
 export const SEEDED_PORTFOLIO: PortfolioItem[] = [
   {
     id: "p1",
-    title: "Multi-Portal EdTech & Billing Platform",
+    title: "Multi-Portal EdTech & Billing Architecture",
     category: "Web & App",
-    client: "Education & Training Group, Thane",
-    summary: "Isolated course, store, services & RBAC portal with Razorpay verification, PDF receipts, and parent WhatsApp reports.",
-    impact: "90% less manual fee tracking; 98+ Lighthouse SEO score",
+    client: "Live Platform · Dubey IT Group",
+    summary:
+      "Production Next.js 15 + Firebase multi-portal platform featuring role-based dashboards, Razorpay verification, Non-GST PDF receipts, and parent report automation.",
+    impact: "Live reference architecture powering Dubey IT Group operations",
     stack: ["Next.js 15", "Firebase", "Razorpay", "Resend"],
   },
   {
     id: "p2",
-    title: "Industrial Cold-Chain Telemetry Node",
+    title: "Industrial IoT Telemetry Node Blueprint",
     category: "Embedded & IoT",
-    client: "Logistics Startup, Navi Mumbai",
-    summary: "ESP32 + GSM sensor node with MQTT buffering, SMS/WhatsApp breach alerts, and live fleet map dashboard.",
-    impact: "Zero spoilage incidents across 14 monitored units",
+    client: "Reference Architecture · Hardware + Cloud",
+    summary:
+      "ESP32 / STM32 sensor telemetry blueprint with MQTT buffering, WhatsApp/SMS threshold alerts, OTA firmware updates, and real-time web monitoring.",
+    impact: "Adaptable for cold-chain, factory monitoring & campus labs",
     stack: ["ESP32", "FreeRTOS", "MQTT", "Next.js"],
   },
   {
     id: "p3",
-    title: "AI Document Support & Quote Copilot",
+    title: "Private RAG Document Copilot Blueprint",
     category: "AI & RAG",
-    client: "MSME Equipment Supplier, Mumbai",
-    summary: "RAG chatbot answering technical spec queries from 300+ PDF manuals and capturing qualified WhatsApp leads.",
-    impact: "3.2× faster response time; 60% routine query deflection",
+    client: "Reference Architecture · Applied GenAI",
+    summary:
+      "Grounded retrieval-augmented generation assistant designed to index PDF manuals and SOPs with source citations, guardrails, and structured lead handoff.",
+    impact: "Deployable for web support desks & internal documentation",
     stack: ["Python", "FastAPI", "RAG", "WhatsApp API"],
   },
 ];

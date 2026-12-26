@@ -160,3 +160,28 @@ export const weeklyReportTriggerSchema = z.object({
   topicsCovered: z.array(z.string()).optional(),
   pendingFee: z.number().min(0).optional(),
 });
+
+export const feedbackSubmissionSchema = z.object({
+  name: z.string().min(2, "Please enter your name").max(100),
+  role: z.enum(["Student", "Client", "Hardware Buyer", "College / Corporate"]),
+  roleDetail: z.string().max(100).optional().default(""),
+  rating: z.number().int().min(1, "Select a rating between 1 and 5").max(5),
+  quote: z.string().min(15, "Please share at least a sentence (min 15 chars)").max(1500),
+  mediaUrl: z
+    .string()
+    .max(500)
+    .optional()
+    .default("")
+    .refine(
+      (val) => {
+        if (!val.trim()) return true;
+        try {
+          const parsed = new URL(val.trim());
+          return parsed.protocol === "https:" || parsed.protocol === "http:";
+        } catch {
+          return false;
+        }
+      },
+      { message: "Please provide a valid http(s) audio or video link" }
+    ),
+});

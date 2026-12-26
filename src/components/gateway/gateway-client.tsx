@@ -14,7 +14,6 @@ import {
   Phone,
   LogIn,
   CheckCircle2,
-  Star,
   ChevronDown,
   Sparkles,
   Award,
@@ -446,8 +445,12 @@ export function GatewayClient({
                 transition={{ duration: 0.4, delay: idx * 0.08 }}
                 className="rounded-2xl border border-slate-800 bg-navy-950/70 p-6 text-center"
               >
-                <p className="text-3xl sm:text-4xl font-bold bg-gradient-to-r from-indigo-300 via-cyan-300 to-emerald-300 bg-clip-text text-transparent">
-                  <AnimatedCounter value={stat.value} suffix={stat.suffix} />
+                <p className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-indigo-300 via-cyan-300 to-emerald-300 bg-clip-text text-transparent leading-tight">
+                  {stat.displayValue ? (
+                    stat.displayValue
+                  ) : (
+                    <AnimatedCounter value={stat.value} suffix={stat.suffix} />
+                  )}
                 </p>
                 <p className="mt-2 text-sm font-semibold text-white">{stat.label}</p>
                 <p className="mt-1 text-xs text-slate-400">{stat.description}</p>
