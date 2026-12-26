@@ -1,30 +1,11 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import { provisionUserSchema } from "@/lib/validators";
-import { DEMO_CLIENTS, DEMO_STUDENTS } from "@/data/demo-portal";
 
 export async function GET(request: Request) {
   const { db, configured } = getFirebaseAdmin();
   if (!configured || !db) {
-    return NextResponse.json({
-      demoMode: true,
-      users: [
-        ...DEMO_STUDENTS.map((s) => ({
-          uid: s.uid,
-          displayName: s.name,
-          email: s.email,
-          phone: s.phone,
-          role: "student",
-        })),
-        ...DEMO_CLIENTS.map((c) => ({
-          uid: c.uid,
-          displayName: c.name,
-          email: c.email,
-          phone: c.phone,
-          role: "client",
-        })),
-      ],
-    });
+    return NextResponse.json({ users: [], configured: false });
   }
 
   const decoded = await verifyServerSession(request);
@@ -84,6 +65,7 @@ export async function POST(request: Request) {
       displayName,
       phone: phone || null,
       role,
+      onboardingStatus: "active_confirmed",
       designation: designation || null,
       active: true,
       createdAt: new Date().toISOString(),

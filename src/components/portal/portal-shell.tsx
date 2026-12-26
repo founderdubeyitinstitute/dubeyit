@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   LogOut,
-  ShieldCheck,
   GraduationCap,
   Briefcase,
   UserCog,
   Users,
   Home,
   Handshake,
+  Cpu,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +23,7 @@ const ROLE_META: Record<UserRole, { label: string; icon: typeof GraduationCap; b
   student: { label: "Student Workspace", icon: GraduationCap, badge: "default" },
   employee: { label: "Faculty / Employee", icon: Users, badge: "amber" },
   client: { label: "Client Tracker", icon: Briefcase, badge: "blue" },
+  hardware_buyer: { label: "Hardware Buyer", icon: Cpu, badge: "emerald" },
   admin: { label: "Founder / Admin", icon: UserCog, badge: "emerald" },
   partner: { label: "Referral Partner", icon: Handshake, badge: "emerald" },
 };
@@ -39,8 +40,8 @@ export function PortalShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const { user, signOut, firebaseReady } = useAuth();
-  const meta = ROLE_META[role];
+  const { user, signOut } = useAuth();
+  const meta = ROLE_META[role] || ROLE_META.student;
   const RoleIcon = meta.icon;
 
   async function handleLogout() {
@@ -64,18 +65,11 @@ export function PortalShell({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {!firebaseReady ? (
-              <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
-                <ShieldCheck className="h-3 w-3" />
-                Demo Preview Mode
-              </span>
-            ) : null}
-
             <div className="hidden sm:block text-right leading-tight">
               <p className="text-xs font-semibold text-slate-900 truncate max-w-[160px]">
                 {user?.displayName || meta.label}
               </p>
-              <p className="text-[10px] text-slate-500 uppercase">{role}</p>
+              <p className="text-[10px] text-slate-500 uppercase">{role.replace("_", " ")}</p>
             </div>
 
             <Link

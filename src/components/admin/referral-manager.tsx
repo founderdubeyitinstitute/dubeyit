@@ -15,11 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import {
-  DEFAULT_REFERRAL_SETTINGS,
-  DEMO_REFERRAL_PARTNERS,
-  DEMO_REFERRALS,
-} from "@/data/referrals";
+import { DEFAULT_REFERRAL_SETTINGS } from "@/data/referrals";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type {
   CommissionType,
@@ -31,8 +27,8 @@ import type {
 export function ReferralManager() {
   const { toast } = useToast();
   const [settings, setSettings] = useState<ReferralSettings>(DEFAULT_REFERRAL_SETTINGS);
-  const [partners, setPartners] = useState<ReferralPartner[]>(DEMO_REFERRAL_PARTNERS);
-  const [referrals, setReferrals] = useState<ReferralRecord[]>(DEMO_REFERRALS);
+  const [partners, setPartners] = useState<ReferralPartner[]>([]);
+  const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [payoutRefs, setPayoutRefs] = useState<Record<string, string>>({});
   const [savingSettings, setSavingSettings] = useState(false);
 

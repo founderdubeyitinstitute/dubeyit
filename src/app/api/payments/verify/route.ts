@@ -85,7 +85,8 @@ export async function POST(request: Request) {
           referredName: payment.payerName,
           referredEmail: payment.payerEmail,
           referredPhone: payment.payerPhone,
-          purposeType: payment.purposeType,
+          purposeType:
+            payment.purposeType === "booking_fee" ? "course_fee" : payment.purposeType,
           itemId: meta.referenceId,
           itemTitle: payment.itemTitle,
           orderTotal: payment.totalFee,

@@ -150,3 +150,95 @@ export async function sendInquiryAlertEmail(params: {
 
   return { sent: !response.error, mode: "live" as const };
 }
+
+export async function sendAdminAlertEmail(params: {
+  subject: string;
+  heading: string;
+  lines: string[];
+}) {
+  const resend = getResendClient();
+  const to = process.env.ADMIN_NOTIFICATION_EMAIL || BUSINESS.email;
+  if (!resend) {
+    console.info("[Resend Fallback] Admin Alert:", params);
+    return { sent: true, mode: "fallback-log" as const };
+  }
+
+  const body = params.lines.map((l) => `<p style="margin:6px 0;font-size:14px;">${l}</p>`).join("");
+  const response = await resend.emails.send({
+    from: FROM_EMAIL,
+    to: [to],
+    subject: params.subject,
+    html: `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        <div style="background:#0a1628;color:#fff;padding:18px 22px;">
+          <h2 style="margin:0;font-size:17px;">${params.heading}</h2>
+        </div>
+        <div style="padding:20px;color:#0f172a;">
+          ${body}
+          <p style="margin-top:16px;"><a href="${BUSINESS.siteUrl}/portal/admin" style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:600;">Open Admin Command Center</a></p>
+        </div>
+      </div>
+    `,
+  });
+
+  return { sent: !response.error, mode: "live" as const };
+}
+
+export async function sendUserLifecycleEmail(params: {
+  to: string;
+  subject: string;
+  heading: string;
+  greetingName: string;
+  paragraphs: string[];
+  ctaLabel?: string;
+  ctaUrl?: string;
+  attachments?: { filename: string; content: Buffer }[];
+}) {
+  const resend = getResendClient();
+  if (!resend) {
+    console.info("[Resend Fallback] User Lifecycle Email:", {
+      to: params.to,
+      subject: params.subject,
+      attachments: params.attachments?.map((a) => a.filename),
+    });
+    return { sent: true, mode: "fallback-log" as const };
+  }
+
+  const pHtml = params.paragraphs
+    .map((p) => `<p style="margin:10px 0;font-size:14px;line-height:1.55;color:#334155;">${p}</p>`)
+    .join("");
+
+  const response = await resend.emails.send({
+    from: FROM_EMAIL,
+    to: [params.to],
+    bcc: process.env.ADMIN_NOTIFICATION_EMAIL ? [process.env.ADMIN_NOTIFICATION_EMAIL] : undefined,
+    subject: params.subject,
+    html: `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        <div style="background:#0a1628;color:#ffffff;padding:22px 24px;">
+          <h1 style="margin:0;font-size:19px;">${BUSINESS.parentBrand}</h1>
+          <p style="margin:4px 0 0;color:#cbd5e1;font-size:13px;">${params.heading}</p>
+        </div>
+        <div style="padding:24px;">
+          <p style="margin-top:0;font-size:14px;color:#0f172a;">Namaste <strong>${params.greetingName}</strong>,</p>
+          ${pHtml}
+          ${
+            params.ctaUrl
+              ? `<p style="margin:20px 0;"><a href="${params.ctaUrl}" style="display:inline-block;background:#059669;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:600;">${params.ctaLabel || "Open Dubey IT Portal"}</a></p>`
+              : ""
+          }
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;" />
+          <p style="font-size:11px;color:#64748b;line-height:1.5;margin:0;">
+            ${BUSINESS.registeredLine}<br/>
+            ${BUSINESS.address.full}<br/>
+            Udyam MSME: ${BUSINESS.registrations.udyam} | Gumasta: ${BUSINESS.registrations.gumasta}<br/>
+            Phone / WhatsApp: ${BUSINESS.phone} | GST: Non-GST Registered Entity
+          </p>
+        </div>
+      </div>
+    `,
+    attachments: params.attachments,
+  });
+
+  return { sent: !response.error, mode: "live" as const };
+}

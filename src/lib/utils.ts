@@ -42,6 +42,7 @@ export function getRoleDashboardPath(role: string): string {
     case "student":
       return "/portal/student";
     case "client":
+    case "hardware_buyer":
       return "/portal/client";
     case "employee":
       return "/portal/employee";

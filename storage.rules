@@ -6,16 +6,45 @@ service firebase.storage {
       return request.auth != null;
     }
     function isAdmin() {
-      return isSignedIn() && request.auth.token.role == 'admin';
+      return isSignedIn() && (
+        request.auth.token.role == 'admin' ||
+        request.auth.token.email == 'founder.dubeyitinstitute@gmail.com'
+      );
     }
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
+    }
+    function isAllowedDocOrImage() {
+      return request.resource.size < 10 * 1024 * 1024 && (
+        request.resource.contentType.matches('image/.*') ||
+        request.resource.contentType == 'application/pdf'
+      );
     }
 
     // Public syllabus PDFs & catalog media
     match /public/{allPaths=**} {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    // Role-specific KYC uploads (Owner uploads/reads own; Admin full access)
+    match /kyc_docs/{uid}/{allPaths=**} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if isAdmin() || (isOwner(uid) && isAllowedDocOrImage());
+      allow delete: if isAdmin();
+    }
+
+    // Payment proof screenshots (UPI / Bank / Cash receipts)
+    match /payment_proofs/{uid}/{allPaths=**} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if isAdmin() || (isOwner(uid) && isAllowedDocOrImage());
+      allow delete: if isAdmin();
+    }
+
+    // Auto-generated Confirmation Pack & Lifetime Document Vault PDFs
+    match /vault_docs/{uid}/{allPaths=**} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if false; // Server Admin SDK only
     }
 
     // Immutable PDF fee receipts & non-GST invoices

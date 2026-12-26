@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { SEEDED_COURSES } from "@/data/courses";
 import { SEEDED_PRODUCTS } from "@/data/store";
-import { DEMO_BILLING_PLANS, DEMO_CLIENTS, DEMO_STUDENTS } from "@/data/demo-portal";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type {
   BillingDiscountType,
@@ -28,26 +27,11 @@ interface SelectableUser {
 
 export function BillingPlanManager() {
   const { toast } = useToast();
-  const [plans, setPlans] = useState<BillingPlan[]>(DEMO_BILLING_PLANS);
-  const [users, setUsers] = useState<SelectableUser[]>([
-    ...DEMO_STUDENTS.map((s) => ({
-      uid: s.uid,
-      displayName: s.name,
-      email: s.email,
-      phone: s.phone,
-      role: "student",
-    })),
-    ...DEMO_CLIENTS.map((c) => ({
-      uid: c.uid,
-      displayName: c.name,
-      email: c.email,
-      phone: c.phone,
-      role: "client",
-    })),
-  ]);
+  const [plans, setPlans] = useState<BillingPlan[]>([]);
+  const [users, setUsers] = useState<SelectableUser[]>([]);
   const [saving, setSaving] = useState(false);
 
-  const [selectedUid, setSelectedUid] = useState<string>(DEMO_STUDENTS[0].uid);
+  const [selectedUid, setSelectedUid] = useState<string>("");
   const [purposeType, setPurposeType] = useState<"course_fee" | "store_order" | "service_invoice">(
     "course_fee"
   );

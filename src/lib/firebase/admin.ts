@@ -59,11 +59,25 @@ export async function verifyServerSession(request: Request) {
   const { auth, configured } = getFirebaseAdmin();
   if (!configured || !auth) return null;
 
+  const founderEmail = (
+    process.env.ADMIN_NOTIFICATION_EMAIL || "founder.dubeyitinstitute@gmail.com"
+  )
+    .trim()
+    .toLowerCase();
+
+  const applyFounderAdmin = <T extends { email?: string; role?: unknown }>(decoded: T) => {
+    if (decoded.email && decoded.email.trim().toLowerCase() === founderEmail) {
+      return { ...decoded, role: "admin" as const };
+    }
+    return decoded;
+  };
+
   const authHeader = request.headers.get("authorization");
   if (authHeader?.startsWith("Bearer ")) {
     const idToken = authHeader.slice(7).trim();
     try {
-      return await auth.verifyIdToken(idToken, true);
+      const decoded = await auth.verifyIdToken(idToken, true);
+      return applyFounderAdmin(decoded);
     } catch {
       return null;
     }
@@ -80,7 +94,8 @@ export async function verifyServerSession(request: Request) {
   const sessionCookie = decodeURIComponent(match.slice(cookieName.length + 1));
 
   try {
-    return await auth.verifySessionCookie(sessionCookie, true);
+    const decoded = await auth.verifySessionCookie(sessionCookie, true);
+    return applyFounderAdmin(decoded);
   } catch {
     return null;
   }

@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
-import { DEMO_REFERRAL_PARTNERS } from "@/data/referrals";
 import { generateReferralCode } from "@/lib/referrals-server";
 import type { ReferralPartner } from "@/types";
 
 export async function GET(request: Request) {
   const { db, configured } = getFirebaseAdmin();
   if (!configured || !db) {
-    return NextResponse.json({ partners: DEMO_REFERRAL_PARTNERS, demoMode: true });
+    return NextResponse.json({ partners: [], configured: false });
   }
 
   const decoded = await verifyServerSession(request);

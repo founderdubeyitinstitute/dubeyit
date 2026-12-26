@@ -20,7 +20,10 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return role() == 'admin';
+      return (
+        role() == 'admin' ||
+        (isSignedIn() && request.auth.token.email == 'founder.dubeyitinstitute@gmail.com')
+      );
     }
 
     function isEmployee() {
@@ -46,18 +49,29 @@ service cloud.firestore {
     }
 
     function roleUnchanged() {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'customClaims', 'uid', 'createdAt']);
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'role',
+        'customClaims',
+        'uid',
+        'createdAt',
+        'onboardingStatus',
+        'bookingFeeStatus',
+        'approvedAt',
+        'approvedBy',
+        'kycVerifiedAt'
+      ]);
     }
 
     // -------------------------------------------------------------------------
-    // Users Collection (Self-read/safe-update only; NO self-role escalation)
+    // Users Collection (Self-read/safe-update only; NO self-role or approval escalation)
     // -------------------------------------------------------------------------
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin() || (isEmployee() && resource.data.role == 'student');
       allow create: if isAdmin() || (
         isOwner(userId)
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.role in ['student', 'client', 'partner']
+        && request.resource.data.role in ['student', 'client', 'hardware_buyer', 'employee', 'partner']
+        && request.resource.data.onboardingStatus == 'registered_pending_approval'
         && !('isAdmin' in request.resource.data)
       );
       allow update: if isAdmin() || (isOwner(userId) && roleUnchanged());
@@ -284,6 +298,24 @@ service cloud.firestore {
     match /feedback_submissions/{submissionId} {
       allow read, update, delete: if isAdmin();
       allow create: if false; // Always write through Zod-validated rate-limited /api/feedback route
+    }
+
+    // -------------------------------------------------------------------------
+    // Payment Proofs (UPI / Bank / Cash screenshots & UTRs)
+    // Users can read only their own; creation/approval strictly via server API
+    // -------------------------------------------------------------------------
+    match /payment_proofs/{proofId} {
+      allow read: if isAdmin() || isOwner(resource.data.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Lifetime Document Vault ("My Documents")
+    // Strictly scoped to owner uid; generated & written by server Admin SDK
+    // -------------------------------------------------------------------------
+    match /documents/{docId} {
+      allow read: if isAdmin() || isOwner(resource.data.uid);
+      allow create, update, delete: if isAdmin();
     }
 
     // -------------------------------------------------------------------------

@@ -1,4 +1,190 @@
-export type UserRole = "admin" | "student" | "client" | "employee" | "partner";
+export type UserRole = "admin" | "student" | "client" | "employee" | "partner" | "hardware_buyer";
+
+export type OnboardingStatus =
+  | "registered_pending_approval"
+  | "approved_fill_kyc"
+  | "kyc_submitted"
+  | "payment_plan_assigned"
+  | "payment_submitted"
+  | "active_confirmed"
+  | "rejected";
+
+export type PaymentMode = "upi" | "imps" | "neft" | "cash" | "razorpay";
+
+export interface LateFeePolicy {
+  enabled: boolean;
+  type: "flat_per_day" | "percent_per_day" | "flat_once";
+  value: number; // ₹ or %
+  graceHours: number;
+  maxCap: number; // max ₹ cap (0 = no cap)
+}
+
+export interface OnboardingSettings {
+  bookingFees: {
+    student: number;
+    client: number;
+    hardware_buyer: number;
+    employee: number;
+    partner: number;
+  };
+  bankDetails: {
+    accountName: string;
+    bankName: string;
+    accountNumber: string;
+    ifsc: string;
+    upiId: string;
+    branch?: string;
+  };
+  defaultLateFeePolicy: LateFeePolicy;
+}
+
+export interface KycDocumentMap {
+  passportPhotoUrl?: string;
+  aadhaarFrontUrl?: string;
+  aadhaarBackUrl?: string;
+  panCardUrl?: string;
+  marksheetOrIdUrl?: string;
+  companyProofUrl?: string;
+  resumeUrl?: string;
+  qualificationCertUrl?: string;
+  idProofUrl?: string;
+}
+
+export interface StudentKycData {
+  fullName: string;
+  dob: string;
+  gender: string;
+  mobile: string;
+  whatsapp: string;
+  email: string;
+  currentAddress: string;
+  permanentAddress: string;
+  guardianName: string;
+  guardianPhone: string;
+  emergencyContact: string;
+  highestQualification: string;
+  collegeOrCompany: string;
+  selectedCourse: string;
+  preferredBatchMode: "Online" | "Offline" | "Hybrid";
+  preferredTiming: string;
+  documents: KycDocumentMap;
+  declarationAccepted: boolean;
+}
+
+export interface ClientKycData {
+  organizationName: string;
+  contactPersonName: string;
+  designation: string;
+  mobile: string;
+  whatsapp: string;
+  email: string;
+  billingAddress: string;
+  gstin?: string;
+  pan: string;
+  serviceType: string;
+  projectBrief: string;
+  documents: KycDocumentMap;
+  declarationAccepted: boolean;
+}
+
+export interface HardwareBuyerKycData {
+  fullNameOrInstitution: string;
+  deliveryAddress: string;
+  billingAddress: string;
+  mobile: string;
+  whatsapp: string;
+  email: string;
+  gstin?: string;
+  requirementNotes: string;
+  documents: KycDocumentMap;
+  declarationAccepted: boolean;
+}
+
+export interface EmployeeKycData {
+  fullName: string;
+  roleExpertise: string;
+  mobile: string;
+  whatsapp: string;
+  email: string;
+  address: string;
+  bankAccountNumber: string;
+  ifsc: string;
+  upiId: string;
+  emergencyContact: string;
+  documents: KycDocumentMap;
+  declarationAccepted: boolean;
+}
+
+export interface PartnerKycData {
+  fullName: string;
+  mobile: string;
+  whatsapp: string;
+  email: string;
+  city: string;
+  primaryNetwork: "College" | "Corporate" | "Social" | "Freelancer / Agency" | "Other";
+  upiId: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  ifsc: string;
+  documents: KycDocumentMap;
+  declarationAccepted: boolean;
+}
+
+export type AnyKycData =
+  | StudentKycData
+  | ClientKycData
+  | HardwareBuyerKycData
+  | EmployeeKycData
+  | PartnerKycData;
+
+export interface PaymentProofSubmission {
+  id: string;
+  uid: string;
+  userName: string;
+  userEmail: string;
+  userPhone?: string;
+  userRole: UserRole;
+  purpose: "booking_fee" | "installment";
+  billingPlanId?: string;
+  installmentId?: string;
+  itemTitle: string;
+  baseAmount: number;
+  lateFeeAmount: number;
+  totalAmount: number;
+  paymentMode: PaymentMode;
+  transactionId?: string;
+  screenshotUrl?: string;
+  paidAt: string;
+  remarks?: string;
+  status: "pending" | "approved" | "rejected";
+  rejectionReason?: string;
+  receiptNumber?: string;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
+export type VaultDocumentCategory =
+  | "admission_form"
+  | "onboarding_form"
+  | "receipt"
+  | "invoice"
+  | "syllabus"
+  | "welcome_pack"
+  | "agreement"
+  | "scope_summary";
+
+export interface UserVaultDocument {
+  id: string;
+  uid: string;
+  title: string;
+  category: VaultDocumentCategory;
+  fileName: string;
+  downloadUrl: string;
+  referenceId?: string;
+  storagePath?: string;
+  createdAt: string;
+}
 
 export interface AppUser {
   uid: string;
@@ -6,9 +192,24 @@ export interface AppUser {
   displayName: string;
   phone?: string;
   role: UserRole;
+  requestedRole?: Exclude<UserRole, "admin">;
+  onboardingStatus?: OnboardingStatus;
   photoURL?: string;
   createdAt: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectionReason?: string;
   active: boolean;
+  referredBy?: string | null;
+  // KYC & Booking Fee
+  kycData?: Record<string, unknown>;
+  kycSubmittedAt?: string;
+  kycVerifiedAt?: string;
+  bookingFeeRequired?: number;
+  bookingFeeProofId?: string;
+  bookingFeeStatus?: "not_required" | "pending" | "approved" | "rejected";
+  // Late fee override
+  lateFeePolicy?: LateFeePolicy;
   // Student-specific
   parentName?: string;
   parentWhatsapp?: string;
@@ -213,13 +414,18 @@ export interface PaymentRecord {
   payerName: string;
   payerEmail: string;
   payerPhone?: string;
-  purposeType: "course_fee" | "store_order" | "service_invoice";
+  purposeType: "course_fee" | "store_order" | "service_invoice" | "booking_fee";
   itemTitle: string;
   referenceId?: string;
+  billingPlanId?: string;
+  installmentId?: string;
+  baseAmount?: number;
+  lateFeeAmount?: number;
   amount: number; // INR
   totalFee: number;
   balanceRemaining: number;
-  method: "razorpay" | "upi_manual" | "cash" | "bank_transfer";
+  method: "razorpay" | "upi_manual" | "upi" | "imps" | "neft" | "cash" | "bank_transfer";
+  transactionRef?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   status: "paid" | "refunded" | "failed";
@@ -292,9 +498,15 @@ export interface BillingInstallment {
   label: string;
   amount: number;
   dueDate: string; // YYYY-MM-DD
+  dueDateTime?: string; // ISO string or YYYY-MM-DDTHH:mm
   status: "pending" | "paid";
   paidAt?: string;
   receiptNumber?: string;
+  lateFeeAmount?: number; // Manual override or snapshotted late fee
+  lateFeeWaived?: boolean;
+  lateFeeNotes?: string;
+  remindersSent?: string[];
+  lastReminderAt?: string;
 }
 
 export interface BillingPlan {
@@ -303,7 +515,7 @@ export interface BillingPlan {
   userName: string;
   userEmail: string;
   userPhone?: string;
-  userRole: "student" | "client";
+  userRole: "student" | "client" | "hardware_buyer";
   purposeType: "course_fee" | "store_order" | "service_invoice";
   itemId: string;
   itemTitle: string;
@@ -311,7 +523,9 @@ export interface BillingPlan {
   discountType: BillingDiscountType;
   discountValue: number;
   finalAmount: number;
+  bookingFeeCredit?: number;
   planType: BillingPlanType;
+  lateFeePolicy?: LateFeePolicy;
   installments: BillingInstallment[];
   active: boolean;
   notes?: string;

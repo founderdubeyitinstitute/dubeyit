@@ -8,24 +8,26 @@ import {
   GraduationCap,
   Briefcase,
   Users,
-  UserCog,
+  Cpu,
   Handshake,
   Loader2,
   ArrowLeft,
+  CheckCircle2,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { getRoleDashboardPath } from "@/lib/utils";
 import type { UserRole } from "@/types";
+
+type SignupRole = Exclude<UserRole, "admin">;
 
 function UnifiedPortalLoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
-  const { signInEmail, signUpEmail, signInGoogle, enterDemoRole, firebaseReady } = useAuth();
+  const { signInEmail, signUpEmail, signInGoogle } = useAuth();
 
   const redirectPath = searchParams.get("redirect");
   const action = searchParams.get("action");
@@ -45,10 +47,19 @@ function UnifiedPortalLoginContent() {
   const [mode, setMode] = useState<"login" | "signup">(signupPreset ? "signup" : "login");
   const [loading, setLoading] = useState(false);
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [signupRole, setSignupRole] = useState<"student" | "client" | "partner">(
-    signupPreset === "partner" ? "partner" : signupPreset === "client" ? "client" : "student"
+  const [signupRole, setSignupRole] = useState<SignupRole>(
+    signupPreset === "partner"
+      ? "partner"
+      : signupPreset === "client"
+        ? "client"
+        : signupPreset === "hardware_buyer"
+          ? "hardware_buyer"
+          : signupPreset === "employee"
+            ? "employee"
+            : "student"
   );
 
   async function handleSubmit(e: React.FormEvent) {
@@ -58,12 +69,13 @@ function UnifiedPortalLoginContent() {
       const user =
         mode === "login"
           ? await signInEmail(email, password)
-          : await signUpEmail(name, email, password, signupRole);
+          : await signUpEmail(name, email, password, signupRole, phone);
       toast({
         title: `Welcome, ${user.displayName}`,
-        description: redirectPath
-          ? "Redirecting you back..."
-          : `Redirecting to your ${user.role} workspace...`,
+        description:
+          user.role === "admin"
+            ? "Opening Founder Admin Command Center..."
+            : `Redirecting to your ${user.role.replace("_", " ")} portal...`,
         kind: "success",
       });
       router.push(resolvePostLoginUrl(user.role));
@@ -81,7 +93,7 @@ function UnifiedPortalLoginContent() {
   async function handleGoogle() {
     setLoading(true);
     try {
-      const user = await signInGoogle();
+      const user = await signInGoogle(signupRole);
       router.push(resolvePostLoginUrl(user.role));
     } catch (err) {
       toast({
@@ -92,11 +104,6 @@ function UnifiedPortalLoginContent() {
     } finally {
       setLoading(false);
     }
-  }
-
-  function openDemo(role: UserRole) {
-    enterDemoRole(role);
-    router.push(resolvePostLoginUrl(role));
   }
 
   return (
@@ -113,13 +120,13 @@ function UnifiedPortalLoginContent() {
         </Link>
 
         <div className="grid gap-8 lg:grid-cols-12 items-start">
-          {/* Login Card */}
+          {/* Login / Signup Card */}
           <div className="lg:col-span-6 rounded-2xl border border-slate-700/80 bg-white p-6 sm:p-8 text-slate-900 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div>
-                <h1 className="text-2xl font-bold text-slate-900">Unified Portal Login</h1>
+                <h1 className="text-2xl font-bold text-slate-900">Unified Portal</h1>
                 <p className="text-xs text-slate-500 mt-1">
-                  Auto-routes to Student, Faculty, Client or Admin dashboard
+                  Secure Firebase Auth · Role-isolated real-data workspaces
                 </p>
               </div>
               <ShieldCheck className="h-7 w-7 text-indigo-600 shrink-0" />
@@ -150,7 +157,7 @@ function UnifiedPortalLoginContent() {
               {mode === "signup" ? (
                 <>
                   <div className="space-y-1.5">
-                    <Label htmlFor="full-name">Full Name</Label>
+                    <Label htmlFor="full-name">Full Name *</Label>
                     <Input
                       id="full-name"
                       required
@@ -160,15 +167,27 @@ function UnifiedPortalLoginContent() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="acct-type">Account Type</Label>
+                    <Label htmlFor="phone">Mobile / WhatsApp *</Label>
+                    <Input
+                      id="phone"
+                      required
+                      placeholder="+91 9XXXXXXXXX"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="acct-type">Select Portal Role *</Label>
                     <select
                       id="acct-type"
                       value={signupRole}
-                      onChange={(e) => setSignupRole(e.target.value as "student" | "client" | "partner")}
+                      onChange={(e) => setSignupRole(e.target.value as SignupRole)}
                       className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                     >
                       <option value="student">Student (Dubey IT Institute)</option>
-                      <option value="client">Client (Store / IT Solutions)</option>
+                      <option value="client">Client (IT Services / Corporate)</option>
+                      <option value="hardware_buyer">Hardware Buyer (Kits &amp; Custom PCs)</option>
+                      <option value="employee">Employee / Trainer</option>
                       <option value="partner">Referral Partner (Refer &amp; Earn)</option>
                     </select>
                   </div>
@@ -176,7 +195,7 @@ function UnifiedPortalLoginContent() {
               ) : null}
 
               <div className="space-y-1.5">
-                <Label htmlFor="email">Email Address</Label>
+                <Label htmlFor="email">Email Address *</Label>
                 <Input
                   id="email"
                   type="email"
@@ -187,7 +206,7 @@ function UnifiedPortalLoginContent() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="password">Password</Label>
+                <Label htmlFor="password">Password *</Label>
                 <Input
                   id="password"
                   type="password"
@@ -201,7 +220,7 @@ function UnifiedPortalLoginContent() {
 
               <Button type="submit" disabled={loading} className="w-full h-11">
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {mode === "login" ? "Sign In securely" : "Create Account"}
+                {mode === "login" ? "Sign In Securely" : "Register Account"}
               </Button>
             </form>
 
@@ -223,72 +242,43 @@ function UnifiedPortalLoginContent() {
             </Button>
           </div>
 
-          {/* Role Preview Panel */}
-          <div className="lg:col-span-6 space-y-4">
-            <div className="rounded-2xl border border-slate-700/70 bg-slate-900/75 p-6 backdrop-blur space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-white">Role-Based Workspace Preview</h2>
-                <Badge variant="dark" className="border-amber-400/40 text-amber-200">
-                  {firebaseReady ? "Live Auth" : "Demo Ready"}
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Firebase Custom Claims (<code className="font-mono text-cyan-300">role: admin | student | client | employee | partner</code>) strictly enforce access via Middleware and <code className="font-mono text-cyan-300">firestore.rules</code>. Explore each dashboard below:
+          {/* Transparent Onboarding Flow Overview (No Fake Demo Logins) */}
+          <div className="lg:col-span-6 rounded-2xl border border-slate-700/70 bg-slate-900/75 p-6 sm:p-8 backdrop-blur space-y-5">
+            <div>
+              <h2 className="text-lg font-bold text-white">Verified Self-Service Onboarding</h2>
+              <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                Every account uses real Firebase authentication and strict per-user data isolation.
+                Zero dummy data or unauthorized access.
               </p>
+            </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                {[
-                  {
-                    role: "student" as UserRole,
-                    title: "Student Dashboard",
-                    desc: "2-step attendance sign-off, ratings, fee receipts & parent settings",
-                    icon: GraduationCap,
-                    color: "text-indigo-400",
-                  },
-                  {
-                    role: "employee" as UserRole,
-                    title: "Faculty / Employee",
-                    desc: "Geo clock-in/out, mark student attendance & view ratings",
-                    icon: Users,
-                    color: "text-amber-400",
-                  },
-                  {
-                    role: "client" as UserRole,
-                    title: "Client Tracker",
-                    desc: "Live order/project pipeline, deliverables & Non-GST invoices",
-                    icon: Briefcase,
-                    color: "text-sky-400",
-                  },
-                  {
-                    role: "admin" as UserRole,
-                    title: "Admin Command Center",
-                    desc: "RBAC provisioning, billing plans, Super-CMS & referral approvals",
-                    icon: UserCog,
-                    color: "text-emerald-400",
-                  },
-                  {
-                    role: "partner" as UserRole,
-                    title: "Referral Partner",
-                    desc: "Unique REF-CODE links, clicks, pending vs eligible earnings & payouts",
-                    icon: Handshake,
-                    color: "text-cyan-400",
-                  },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.role}
-                      type="button"
-                      onClick={() => openDemo(item.role)}
-                      className="text-left rounded-xl border border-slate-700/80 bg-navy-950/70 p-4 hover:border-indigo-400/60 hover:bg-slate-800/80 transition-all"
-                    >
-                      <Icon className={`h-5 w-5 mb-2 ${item.color}`} />
-                      <p className="text-sm font-bold text-white">{item.title}</p>
-                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">{item.desc}</p>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="space-y-3 text-xs">
+              {[
+                { step: "1", title: "Register & Select Portal Role", desc: "Choose Student, Client, Hardware Buyer, Employee/Trainer, or Referral Partner." },
+                { step: "2", title: "Admin Approval Gate", desc: "Founder reviews and approves your account registration." },
+                { step: "3", title: "Detailed KYC & Booking Fee", desc: "Upload ID/documents securely to Firebase Storage and pay booking fee (Online/UPI or Cash)." },
+                { step: "4", title: "Custom Schedule & Verification", desc: "Receive your exact negotiated fee schedule, submit payment proof, and unlock your dashboard." },
+                { step: "5", title: "Lifetime Document Vault", desc: "Auto-generated Admission/Onboarding Form, Receipts, Syllabus & Confirmation Pack PDFs saved permanently." },
+              ].map((s) => (
+                <div key={s.step} className="flex items-start gap-3 rounded-xl border border-slate-800 bg-navy-950/60 p-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white">
+                    {s.step}
+                  </span>
+                  <div>
+                    <p className="font-semibold text-white">{s.title}</p>
+                    <p className="text-slate-400 mt-0.5">{s.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 text-[11px] text-slate-300">
+              <span className="inline-flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-indigo-400" /> Institute</span>
+              <span className="inline-flex items-center gap-1.5"><Briefcase className="h-3.5 w-3.5 text-sky-400" /> IT Clients</span>
+              <span className="inline-flex items-center gap-1.5"><Cpu className="h-3.5 w-3.5 text-emerald-400" /> Hardware</span>
+              <span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-amber-400" /> Faculty</span>
+              <span className="inline-flex items-center gap-1.5"><Handshake className="h-3.5 w-3.5 text-cyan-400" /> Partners</span>
+              <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Verified</span>
             </div>
           </div>
         </div>

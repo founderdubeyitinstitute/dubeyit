@@ -4,7 +4,7 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { getRazorpayInstance, isRazorpayConfigured } from "@/lib/razorpay";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import { getCoursesCMS, getStoreCMS } from "@/lib/site-content-server";
-import { DEMO_BILLING_PLANS } from "@/data/demo-portal";
+import { calculateInstallmentLateFee } from "@/lib/billing-math";
 import type { BillingPlan } from "@/types";
 
 /**
@@ -48,31 +48,30 @@ export async function handleCreateRazorpayOrder(request: Request) {
     if (input.billingPlanId && input.installmentId) {
       let plan: BillingPlan | undefined;
 
-      if (configured && db) {
-        if (!decoded) {
-          return NextResponse.json(
-            { error: "Authentication required to pay an assigned billing plan." },
-            { status: 401 }
-          );
-        }
-        const planSnap = await db.collection("billing_plans").doc(input.billingPlanId).get();
-        if (planSnap.exists) {
-          plan = planSnap.data() as BillingPlan;
-        }
-        if (!plan || !plan.active) {
-          return NextResponse.json({ error: "Active billing plan not found." }, { status: 404 });
-        }
-        if (plan.uid !== decoded.uid && decoded.role !== "admin") {
-          return NextResponse.json(
-            { error: "Forbidden: This billing plan belongs to another account." },
-            { status: 403 }
-          );
-        }
-      } else {
-        plan = DEMO_BILLING_PLANS.find((p) => p.id === input.billingPlanId && p.active);
-        if (!plan) {
-          return NextResponse.json({ error: "Active billing plan not found." }, { status: 404 });
-        }
+      if (!configured || !db) {
+        return NextResponse.json(
+          { error: "Billing plans require Firebase Admin configuration." },
+          { status: 503 }
+        );
+      }
+      if (!decoded) {
+        return NextResponse.json(
+          { error: "Authentication required to pay an assigned billing plan." },
+          { status: 401 }
+        );
+      }
+      const planSnap = await db.collection("billing_plans").doc(input.billingPlanId).get();
+      if (planSnap.exists) {
+        plan = planSnap.data() as BillingPlan;
+      }
+      if (!plan || !plan.active) {
+        return NextResponse.json({ error: "Active billing plan not found." }, { status: 404 });
+      }
+      if (plan.uid !== decoded.uid && decoded.role !== "admin") {
+        return NextResponse.json(
+          { error: "Forbidden: This billing plan belongs to another account." },
+          { status: 403 }
+        );
       }
 
       const installment = plan.installments.find((i) => i.id === input.installmentId);
@@ -83,16 +82,17 @@ export async function handleCreateRazorpayOrder(request: Request) {
         );
       }
 
-      if (input.amount !== installment.amount) {
+      const calc = calculateInstallmentLateFee(installment, plan.lateFeePolicy);
+      if (input.amount !== installment.amount && input.amount !== calc.totalPayable) {
         return NextResponse.json(
           {
-            error: `Amount mismatch. Expected exact Admin-approved installment of ₹${installment.amount}.`,
+            error: `Amount mismatch. Expected exact payable of ₹${calc.totalPayable} (base ₹${installment.amount} + late fee ₹${calc.computedLateFee}).`,
           },
           { status: 400 }
         );
       }
 
-      verifiedAmount = installment.amount;
+      verifiedAmount = input.amount;
       verifiedTotalFee = plan.finalAmount;
     } else if (input.purposeType === "course_fee") {
       // CASE B: Public course enrollment — strictly full standard price

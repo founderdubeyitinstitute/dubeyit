@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Copy,
   Check,
@@ -11,45 +11,74 @@ import {
   Wallet,
   Save,
   ShieldCheck,
+  Loader2,
 } from "lucide-react";
 import { PortalShell } from "@/components/portal/portal-shell";
+import { OnboardingGate } from "@/components/onboarding/onboarding-gate";
+import { MyDocumentsVault } from "@/components/portal/my-documents-vault";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
-import {
-  DEMO_REFERRAL_PARTNERS,
-  DEMO_REFERRAL_PAYOUTS,
-  DEMO_REFERRALS,
-} from "@/data/referrals";
+import { DEFAULT_ONBOARDING_SETTINGS } from "@/lib/billing-math";
 import { BUSINESS } from "@/config/business";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { ReferralPartner, ReferralPayout, ReferralRecord } from "@/types";
+import type {
+  AppUser,
+  BillingPlan,
+  OnboardingSettings,
+  PaymentProofSubmission,
+  ReferralPartner,
+  ReferralPayout,
+  ReferralRecord,
+  UserVaultDocument,
+} from "@/types";
 
 export default function PartnerDashboardPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { toast } = useToast();
 
-  const [partner, setPartner] = useState<ReferralPartner>(DEMO_REFERRAL_PARTNERS[0]);
-  const [referrals, setReferrals] = useState<ReferralRecord[]>(DEMO_REFERRALS);
-  const [payouts, setPayouts] = useState<ReferralPayout[]>(DEMO_REFERRAL_PAYOUTS);
+  const [loadingData, setLoadingData] = useState(true);
+  const [profile, setProfile] = useState<AppUser | null>(null);
+  const [settings, setSettings] = useState<OnboardingSettings>(DEFAULT_ONBOARDING_SETTINGS);
+  const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([]);
+  const [paymentProofs, setPaymentProofs] = useState<PaymentProofSubmission[]>([]);
+  const [documents, setDocuments] = useState<UserVaultDocument[]>([]);
+
+  const [partner, setPartner] = useState<ReferralPartner | null>(null);
+  const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
+  const [payouts, setPayouts] = useState<ReferralPayout[]>([]);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [savingPayoutDetails, setSavingPayoutDetails] = useState(false);
 
   const [payoutForm, setPayoutForm] = useState({
-    upiId: DEMO_REFERRAL_PARTNERS[0].upiId || "",
-    bankAccountName: DEMO_REFERRAL_PARTNERS[0].bankAccountName || "",
+    upiId: "",
+    bankAccountName: "",
     bankAccountNumber: "",
     bankIfsc: "",
-    phone: DEMO_REFERRAL_PARTNERS[0].phone || "",
+    phone: "",
   });
 
-  useEffect(() => {
-    fetch("/api/referrals/partners", { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => {
+  const loadWorkspace = useCallback(async () => {
+    setLoadingData(true);
+    try {
+      const [meRes, partRes, refRes] = await Promise.all([
+        fetch("/api/onboarding/me", { credentials: "include" }),
+        fetch("/api/referrals/partners", { credentials: "include" }),
+        fetch("/api/referrals", { credentials: "include" }),
+      ]);
+      if (meRes.ok) {
+        const d = await meRes.json();
+        if (d.user) setProfile(d.user);
+        if (d.settings) setSettings(d.settings);
+        if (Array.isArray(d.billingPlans)) setBillingPlans(d.billingPlans);
+        if (Array.isArray(d.paymentProofs)) setPaymentProofs(d.paymentProofs);
+        if (Array.isArray(d.documents)) setDocuments(d.documents);
+      }
+      if (partRes.ok) {
+        const d = await partRes.json();
         if (Array.isArray(d.partners) && d.partners[0]) {
           const p = d.partners[0] as ReferralPartner;
           setPartner(p);
@@ -61,27 +90,22 @@ export default function PartnerDashboardPage() {
             phone: p.phone || "",
           });
         }
-      })
-      .catch(() => {});
-
-    fetch("/api/referrals", { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => {
+      }
+      if (refRes.ok) {
+        const d = await refRes.json();
         if (Array.isArray(d.referrals)) setReferrals(d.referrals);
         if (Array.isArray(d.payouts)) setPayouts(d.payouts);
-      })
-      .catch(() => {});
-  }, [user?.uid]);
+      }
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
 
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : BUSINESS.siteUrl;
+  useEffect(() => {
+    if (!authLoading) void loadWorkspace();
+  }, [authLoading, loadWorkspace]);
 
-  const shareLinks = [
-    { label: "Master Gateway", url: `${origin}/?ref=${partner.referralCode}` },
-    { label: "Dubey IT Institute", url: `${origin}/institute?ref=${partner.referralCode}` },
-    { label: "Hardware Store", url: `${origin}/store?ref=${partner.referralCode}` },
-    { label: "IT Solutions", url: `${origin}/services?ref=${partner.referralCode}` },
-  ];
+  const origin = typeof window !== "undefined" ? window.location.origin : BUSINESS.siteUrl;
 
   async function copyUrl(url: string, label: string) {
     try {
@@ -114,242 +138,149 @@ export default function PartnerDashboardPage() {
     }
   }
 
+  if (authLoading || loadingData) {
+    return (
+      <PortalShell role="partner" title="Partner Dashboard" subtitle="Loading your live data...">
+        <div className="flex items-center justify-center py-20 text-slate-500 text-sm gap-2">
+          <Loader2 className="h-5 w-5 animate-spin text-emerald-600" /> Loading partner data...
+        </div>
+      </PortalShell>
+    );
+  }
+
+  if (!user || !profile) {
+    return (
+      <PortalShell role="partner" title="Partner Dashboard" subtitle="Sign in required">
+        <Card><CardContent className="p-8 text-center text-sm text-slate-600">Please sign in at <a href="/portal" className="text-indigo-600 underline">/portal</a>.</CardContent></Card>
+      </PortalShell>
+    );
+  }
+
+  if (profile.role !== "admin" && profile.onboardingStatus !== "active_confirmed") {
+    return (
+      <PortalShell role="partner" title={`Welcome, ${profile.displayName}`} subtitle="Complete your Partner KYC to receive your verified REF code">
+        <OnboardingGate
+          user={profile}
+          settings={settings}
+          billingPlans={billingPlans}
+          paymentProofs={paymentProofs}
+          onRefresh={() => void loadWorkspace()}
+        />
+      </PortalShell>
+    );
+  }
+
+  const shareLinks = partner
+    ? [
+        { label: "Master Gateway", url: `${origin}/?ref=${partner.referralCode}` },
+        { label: "Dubey IT Institute", url: `${origin}/institute?ref=${partner.referralCode}` },
+        { label: "Hardware Store", url: `${origin}/store?ref=${partner.referralCode}` },
+        { label: "IT Solutions", url: `${origin}/services?ref=${partner.referralCode}` },
+      ]
+    : [];
+
   return (
     <PortalShell
       role="partner"
-      title={`Partner Dashboard · ${user?.displayName || partner.name}`}
-      subtitle={`Unique Code: ${partner.referralCode} · 30-day attribution · Payouts unlock strictly on 100% verified full payment`}
+      title={`Partner Dashboard · ${profile.displayName}`}
+      subtitle={
+        partner
+          ? `Unique Code: ${partner.referralCode} · 30-day attribution · Payouts unlock strictly on 100% verified full payment`
+          : "Partner account active — waiting for Admin referral code activation"
+      }
     >
-      {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
-              <MousePointerClick className="h-3.5 w-3.5 text-indigo-500" /> Link Clicks
-            </p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{partner.totalClicks}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
-              <Users className="h-3.5 w-3.5 text-cyan-600" /> Total Leads
-            </p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{partner.totalLeads}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5 text-amber-500" /> Pending (Partial)
-            </p>
-            <p className="text-2xl font-bold text-amber-600 mt-1">
-              {formatINR(partner.pendingEarnings)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Approved / Eligible
-            </p>
-            <p className="text-2xl font-bold text-emerald-700 mt-1">
-              {formatINR(partner.eligibleEarnings)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
-              <Wallet className="h-3.5 w-3.5 text-blue-600" /> Total Paid Out
-            </p>
-            <p className="text-2xl font-bold text-blue-700 mt-1">
-              {formatINR(partner.paidEarnings)}
-            </p>
-          </CardContent>
-        </Card>
+        <Card><CardContent className="p-4"><p className="text-[11px] text-slate-500 flex items-center gap-1"><MousePointerClick className="h-3.5 w-3.5 text-indigo-500" /> Link Clicks</p><p className="text-2xl font-bold mt-1">{partner?.totalClicks ?? 0}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-[11px] text-slate-500 flex items-center gap-1"><Users className="h-3.5 w-3.5 text-cyan-600" /> Total Leads</p><p className="text-2xl font-bold mt-1">{partner?.totalLeads ?? 0}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-[11px] text-slate-500 flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-amber-500" /> Pending (Partial)</p><p className="text-2xl font-bold text-amber-600 mt-1">{formatINR(partner?.pendingEarnings ?? 0)}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-[11px] text-slate-500 flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Approved / Eligible</p><p className="text-2xl font-bold text-emerald-700 mt-1">{formatINR(partner?.eligibleEarnings ?? 0)}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-[11px] text-slate-500 flex items-center gap-1"><Wallet className="h-3.5 w-3.5 text-blue-600" /> Total Paid Out</p><p className="text-2xl font-bold text-blue-700 mt-1">{formatINR(partner?.paidEarnings ?? 0)}</p></CardContent></Card>
       </div>
 
-      {/* Shareable Referral Links + UPI/Bank Details */}
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-7">
           <CardHeader>
             <CardTitle>Your Shareable Referral Links</CardTitle>
-            <CardDescription>
-              Every link includes your unique code <strong className="font-mono text-indigo-700">{partner.referralCode}</strong> with a 30-day attribution cookie.
-            </CardDescription>
+            <CardDescription>Only genuine verified tracking links appear here.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {shareLinks.map((link) => (
-              <div
-                key={link.label}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold text-slate-900">{link.label}</p>
-                  <p className="font-mono text-[11px] text-slate-600 truncate">{link.url}</p>
+            {shareLinks.length === 0 ? (
+              <p className="text-xs text-slate-500">Referral code not generated yet. Contact Admin if recently activated.</p>
+            ) : (
+              shareLinks.map((link) => (
+                <div key={link.label} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-slate-900">{link.label}</p>
+                    <p className="font-mono text-[11px] text-slate-600 truncate">{link.url}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => copyUrl(link.url, link.label)}>
+                    {copiedPath === link.label ? <><Check className="h-3.5 w-3.5 text-emerald-600" /> Copied</> : <><Copy className="h-3.5 w-3.5" /> Copy</>}
+                  </Button>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => copyUrl(link.url, link.label)}
-                >
-                  {copiedPath === link.label ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600" /> Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" /> Copy Link
-                    </>
-                  )}
-                </Button>
-              </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
 
         <Card className="lg:col-span-5">
           <CardHeader>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-emerald-600" />
-              <CardTitle>Payout Details (UPI / Bank)</CardTitle>
-            </div>
-            <CardDescription>Where Admin sends your approved commissions.</CardDescription>
+            <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-emerald-600" /><CardTitle>Payout Details</CardTitle></div>
           </CardHeader>
           <CardContent>
             <form onSubmit={savePayoutDetails} className="space-y-3">
-              <div className="space-y-1">
-                <Label>UPI ID (Preferred)</Label>
-                <Input
-                  placeholder="yourname@okaxis"
-                  value={payoutForm.upiId}
-                  onChange={(e) => setPayoutForm({ ...payoutForm, upiId: e.target.value })}
-                />
+              <div className="space-y-1"><Label>UPI ID</Label><Input value={payoutForm.upiId} onChange={(e) => setPayoutForm({ ...payoutForm, upiId: e.target.value })} /></div>
+              <div className="space-y-1"><Label>Account Holder</Label><Input value={payoutForm.bankAccountName} onChange={(e) => setPayoutForm({ ...payoutForm, bankAccountName: e.target.value })} /></div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1"><Label>Account #</Label><Input value={payoutForm.bankAccountNumber} onChange={(e) => setPayoutForm({ ...payoutForm, bankAccountNumber: e.target.value })} /></div>
+                <div className="space-y-1"><Label>IFSC</Label><Input value={payoutForm.bankIfsc} onChange={(e) => setPayoutForm({ ...payoutForm, bankIfsc: e.target.value })} /></div>
               </div>
-              <div className="space-y-1">
-                <Label>Account Holder Name</Label>
-                <Input
-                  value={payoutForm.bankAccountName}
-                  onChange={(e) => setPayoutForm({ ...payoutForm, bankAccountName: e.target.value })}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <Label>Account Number</Label>
-                  <Input
-                    value={payoutForm.bankAccountNumber}
-                    onChange={(e) =>
-                      setPayoutForm({ ...payoutForm, bankAccountNumber: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label>IFSC Code</Label>
-                  <Input
-                    value={payoutForm.bankIfsc}
-                    onChange={(e) => setPayoutForm({ ...payoutForm, bankIfsc: e.target.value })}
-                  />
-                </div>
-              </div>
-              <Button type="submit" variant="emerald" disabled={savingPayoutDetails} className="w-full">
-                <Save className="h-4 w-4" />
-                {savingPayoutDetails ? "Saving..." : "Save Payout Details"}
-              </Button>
+              <Button type="submit" variant="emerald" disabled={savingPayoutDetails} className="w-full"><Save className="h-4 w-4" /> Save Details</Button>
             </form>
           </CardContent>
         </Card>
       </div>
 
-      {/* Referrals Table */}
       <Card>
-        <CardHeader>
-          <CardTitle>Referral Conversions &amp; Status ({referrals.length})</CardTitle>
-          <CardDescription>
-            Commissions stay <strong>Pending</strong> until 100% full payment is verified for that order.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 text-slate-500 uppercase">
-              <tr>
-                <th className="py-2.5 pr-4">Lead / Buyer</th>
-                <th className="py-2.5 pr-4">Item</th>
-                <th className="py-2.5 pr-4">Payment Progress</th>
-                <th className="py-2.5 pr-4">Commission</th>
-                <th className="py-2.5 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
+        <CardHeader><CardTitle>Referral Conversions ({referrals.length})</CardTitle></CardHeader>
+        <CardContent>
+          {referrals.length === 0 ? (
+            <p className="text-xs text-slate-500">No conversions yet. Share your link to begin tracking.</p>
+          ) : (
+            <div className="space-y-2">
               {referrals.map((r) => (
-                <tr key={r.id}>
-                  <td className="py-3 pr-4">
-                    <p className="font-semibold text-slate-900">{r.referredName}</p>
-                    <p className="text-[11px] text-slate-500">{formatDateIN(r.createdAt)}</p>
-                  </td>
-                  <td className="py-3 pr-4 text-slate-700">{r.itemTitle}</td>
-                  <td className="py-3 pr-4">
-                    <div className="flex items-center gap-2">
-                      <div className="h-1.5 w-20 rounded-full bg-slate-200 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${r.paymentPct >= 100 ? "bg-emerald-600" : "bg-amber-500"}`}
-                          style={{ width: `${r.paymentPct}%` }}
-                        />
-                      </div>
-                      <span className="font-mono text-[11px]">{r.paymentPct}%</span>
-                    </div>
-                  </td>
-                  <td className="py-3 pr-4 font-bold text-slate-900">
-                    {formatINR(r.commissionAmount)}
-                  </td>
-                  <td className="py-3 text-right">
-                    <Badge
-                      variant={
-                        r.status === "paid"
-                          ? "blue"
-                          : r.status === "eligible"
-                            ? "emerald"
-                            : r.status === "rejected"
-                              ? "rose"
-                              : "amber"
-                      }
-                    >
-                      {r.status.toUpperCase()}
-                    </Badge>
-                  </td>
-                </tr>
+                <div key={r.id} className="flex flex-wrap justify-between items-center rounded-xl border border-slate-200 p-3 text-xs">
+                  <div>
+                    <p className="font-bold text-slate-900">{r.referredName}</p>
+                    <p className="text-slate-500">{r.itemTitle} · {formatDateIN(r.createdAt)}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold">{formatINR(r.commissionAmount)}</span>
+                    <Badge variant={r.status === "paid" ? "blue" : r.status === "eligible" ? "emerald" : "amber"}>{r.status.toUpperCase()}</Badge>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      {/* Payout History */}
       <Card>
-        <CardHeader>
-          <CardTitle>Payout History ({payouts.length})</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2.5">
+        <CardHeader><CardTitle>Payout History ({payouts.length})</CardTitle></CardHeader>
+        <CardContent>
           {payouts.length === 0 ? (
             <p className="text-xs text-slate-500">No payouts released yet.</p>
           ) : (
             payouts.map((p) => (
-              <div
-                key={p.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs"
-              >
-                <div>
-                  <p className="font-mono font-bold text-emerald-700">{p.transactionRef}</p>
-                  <p className="text-slate-600 mt-0.5">
-                    {p.method.toUpperCase()} · {formatDateIN(p.paidAt)}
-                  </p>
-                </div>
-                <span className="text-base font-bold text-slate-900">{formatINR(p.amount)}</span>
+              <div key={p.id} className="flex justify-between rounded-xl border border-slate-200 p-3 text-xs">
+                <span className="font-mono font-bold text-emerald-700">{p.transactionRef}</span>
+                <span className="font-bold">{formatINR(p.amount)}</span>
               </div>
             ))
           )}
         </CardContent>
       </Card>
+
+      <MyDocumentsVault documents={documents} />
     </PortalShell>
   );
 }

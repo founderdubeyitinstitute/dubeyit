@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
-import { DEMO_REFERRAL_PAYOUTS, DEMO_REFERRALS } from "@/data/referrals";
 import type { ReferralPayout, ReferralRecord } from "@/types";
 
 export async function GET(request: Request) {
   const { db, configured } = getFirebaseAdmin();
   if (!configured || !db) {
     return NextResponse.json({
-      referrals: DEMO_REFERRALS,
-      payouts: DEMO_REFERRAL_PAYOUTS,
-      demoMode: true,
+      referrals: [],
+      payouts: [],
+      configured: false,
     });
   }
 

@@ -1,15 +1,31 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { CheckCircle2, FileText, Download, ExternalLink, Clock, ShieldCheck } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, FileText, Download, Clock, ShieldCheck, Loader2, AlertTriangle, Send } from "lucide-react";
 import { PortalShell } from "@/components/portal/portal-shell";
+import { OnboardingGate } from "@/components/onboarding/onboarding-gate";
+import { MyDocumentsVault } from "@/components/portal/my-documents-vault";
+import { FileUploadField } from "@/components/onboarding/file-upload-field";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { RazorpayPayButton } from "@/components/shared/razorpay-pay-button";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
 import { useAuth } from "@/components/providers/auth-provider";
-import { DEMO_BILLING_PLANS, DEMO_CLIENT_PROJECTS, DEMO_PAYMENTS } from "@/data/demo-portal";
+import { useToast } from "@/components/ui/toast";
+import { calculateInstallmentLateFee, DEFAULT_ONBOARDING_SETTINGS } from "@/lib/billing-math";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { BillingPlan, ProjectStage } from "@/types";
+import type {
+  AppUser,
+  BillingInstallment,
+  BillingPlan,
+  ClientOrderProject,
+  OnboardingSettings,
+  PaymentMode,
+  PaymentProofSubmission,
+  PaymentRecord,
+  ProjectStage,
+  UserVaultDocument,
+} from "@/types";
 
 const STAGES: ProjectStage[] = [
   "Requirement Confirmed",
@@ -19,292 +35,293 @@ const STAGES: ProjectStage[] = [
 ];
 
 export default function ClientDashboardPage() {
-  const { user } = useAuth();
-  const [billingPlans, setBillingPlans] = useState<BillingPlan[]>(
-    DEMO_BILLING_PLANS.filter((p) => p.uid === "demo-client-1")
-  );
+  const { user, loading: authLoading } = useAuth();
+  const { toast } = useToast();
+  const [loadingData, setLoadingData] = useState(true);
+  const [profile, setProfile] = useState<AppUser | null>(null);
+  const [settings, setSettings] = useState<OnboardingSettings>(DEFAULT_ONBOARDING_SETTINGS);
+  const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([]);
+  const [projects, setProjects] = useState<ClientOrderProject[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [paymentProofs, setPaymentProofs] = useState<PaymentProofSubmission[]>([]);
+  const [documents, setDocuments] = useState<UserVaultDocument[]>([]);
+
+  const [payingInst, setPayingInst] = useState<{ plan: BillingPlan; inst: BillingInstallment } | null>(null);
+  const [proofForm, setProofForm] = useState<{
+    paymentMode: PaymentMode;
+    transactionId: string;
+    screenshotUrl: string;
+    remarks: string;
+  }>({ paymentMode: "upi", transactionId: "", screenshotUrl: "", remarks: "" });
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadWorkspace = useCallback(async () => {
+    setLoadingData(true);
+    try {
+      const res = await fetch("/api/onboarding/me", { credentials: "include" });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (d.user) setProfile(d.user);
+      if (d.settings) setSettings(d.settings);
+      if (Array.isArray(d.billingPlans)) setBillingPlans(d.billingPlans);
+      if (Array.isArray(d.projects)) setProjects(d.projects);
+      if (Array.isArray(d.payments)) setPayments(d.payments);
+      if (Array.isArray(d.paymentProofs)) setPaymentProofs(d.paymentProofs);
+      if (Array.isArray(d.documents)) setDocuments(d.documents);
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const targetUid = user?.uid || "demo-client-1";
-    fetch(`/api/billing-plans?uid=${encodeURIComponent(targetUid)}`, { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d.plans)) {
-          setBillingPlans(d.plans.filter((p: BillingPlan) => p.active));
-        }
-      })
-      .catch(() => {});
-  }, [user?.uid]);
+    if (!authLoading) void loadWorkspace();
+  }, [authLoading, loadWorkspace]);
 
-  function markInstallmentPaidLocally(planId: string, instId: string, receiptNumber: string) {
-    setBillingPlans((prev) =>
-      prev.map((p) =>
-        p.id === planId
-          ? {
-              ...p,
-              installments: p.installments.map((inst) =>
-                inst.id === instId
-                  ? { ...inst, status: "paid", paidAt: new Date().toISOString(), receiptNumber }
-                  : inst
-              ),
-            }
-          : p
-      )
+  async function submitProof(e: React.FormEvent) {
+    e.preventDefault();
+    if (!payingInst) return;
+    const calc = calculateInstallmentLateFee(payingInst.inst, payingInst.plan.lateFeePolicy);
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/payment-proofs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          purpose: "installment",
+          billingPlanId: payingInst.plan.id,
+          installmentId: payingInst.inst.id,
+          itemTitle: `${payingInst.plan.itemTitle} — ${payingInst.inst.label}`,
+          baseAmount: payingInst.inst.amount,
+          lateFeeAmount: calc.computedLateFee,
+          totalAmount: calc.totalPayable,
+          paymentMode: proofForm.paymentMode,
+          transactionId: proofForm.transactionId,
+          screenshotUrl: proofForm.screenshotUrl,
+          paidAt: new Date().toISOString(),
+          remarks: proofForm.remarks,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        toast({ title: "Submission failed", description: d.error, kind: "error" });
+        return;
+      }
+      toast({ title: "Payment proof submitted!", description: d.message, kind: "success" });
+      setPayingInst(null);
+      await loadWorkspace();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const activeRole = profile?.role === "hardware_buyer" ? "hardware_buyer" : "client";
+
+  if (authLoading || loadingData) {
+    return (
+      <PortalShell role={activeRole} title="Client & Buyer Portal" subtitle="Loading your live workspace...">
+        <div className="flex items-center justify-center py-20 text-slate-500 text-sm gap-2">
+          <Loader2 className="h-5 w-5 animate-spin text-blue-600" /> Loading your real Firestore data...
+        </div>
+      </PortalShell>
     );
   }
 
-  const clientInvoices = DEMO_PAYMENTS.filter((p) => p.uid === "demo-client-1");
+  if (!user || !profile) {
+    return (
+      <PortalShell role={activeRole} title="Client & Buyer Portal" subtitle="Sign in required">
+        <Card><CardContent className="p-8 text-center text-sm text-slate-600">Please sign in at <a href="/portal" className="text-blue-600 underline">/portal</a>.</CardContent></Card>
+      </PortalShell>
+    );
+  }
+
+  if (profile.role !== "admin" && profile.onboardingStatus !== "active_confirmed") {
+    return (
+      <PortalShell role={activeRole} title={`Welcome, ${profile.displayName}`} subtitle="Complete your onboarding to activate your tracker & document vault">
+        <OnboardingGate
+          user={profile}
+          settings={settings}
+          billingPlans={billingPlans}
+          paymentProofs={paymentProofs}
+          onRefresh={() => void loadWorkspace()}
+        />
+      </PortalShell>
+    );
+  }
 
   return (
     <PortalShell
-      role="client"
-      title="Client Order & Project Tracker"
-      subtitle={`${user?.displayName || "Apex Precision Works"} · Real-time build milestones, Admin-approved billing & Non-GST invoices`}
+      role={activeRole}
+      title={activeRole === "hardware_buyer" ? "Hardware Buyer Order Tracker" : "Client Order & Project Tracker"}
+      subtitle={`${profile.displayName} · Verified milestones, payment proofs, Non-GST invoices & My Documents vault`}
     >
       <div className="space-y-6">
-        {/* Admin-Approved Milestone / Installment Billing Plans */}
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-blue-600" />
               <CardTitle>Approved Payment Milestones &amp; Dues</CardTitle>
             </div>
-            <CardDescription>
-              Pay only the exact invoice milestones unlocked by the Admin desk. Every verified
-              payment generates a downloadable Non-GST PDF invoice.
-            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {billingPlans.length > 0 ? (
+          <CardContent className="space-y-3">
+            {billingPlans.length === 0 ? (
+              <p className="text-xs text-slate-500">No active milestone billing plans assigned yet.</p>
+            ) : (
               billingPlans.map((plan) => (
                 <div key={plan.id} className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50/60 border border-blue-200 px-4 py-3 text-xs">
-                    <div>
-                      <p className="font-bold text-slate-900 text-sm">{plan.itemTitle}</p>
-                      {plan.notes ? <p className="text-slate-600 mt-0.5">{plan.notes}</p> : null}
-                    </div>
+                  <div className="flex flex-wrap justify-between gap-2 rounded-xl bg-blue-50/60 border border-blue-200 px-4 py-3 text-xs">
+                    <span className="font-bold text-slate-900 text-sm">{plan.itemTitle}</span>
                     <Badge variant="blue">Total: {formatINR(plan.finalAmount)}</Badge>
                   </div>
-
-                  {plan.installments.map((inst) => (
-                    <div
-                      key={inst.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-slate-900 text-sm">{inst.label}</p>
-                        <p className="text-slate-500 mt-0.5">
-                          Due: {formatDateIN(inst.dueDate)}
-                          {inst.receiptNumber ? ` · Receipt: ${inst.receiptNumber}` : ""}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-base font-bold text-slate-900">
-                          {formatINR(inst.amount)}
-                        </span>
-                        {inst.status === "paid" ? (
-                          <div className="flex items-center gap-2">
-                            <Badge variant="emerald">PAID</Badge>
-                            {inst.receiptNumber ? (
-                              <a
-                                href={`/api/receipts/${inst.receiptNumber}`}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold hover:bg-slate-50"
-                              >
-                                <Download className="h-3.5 w-3.5" /> PDF
-                              </a>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <RazorpayPayButton
-                            label={`Pay ${formatINR(inst.amount)}`}
-                            purposeType={plan.purposeType}
-                            itemId={plan.itemId}
-                            itemTitle={`${plan.itemTitle} — ${inst.label}`}
-                            amount={inst.amount}
-                            totalFee={plan.finalAmount}
-                            payerUid={user?.uid || plan.uid}
-                            payerName={user?.displayName || plan.userName}
-                            payerEmail={user?.email || plan.userEmail}
-                            payerPhone={plan.userPhone}
-                            billingPlanId={plan.id}
-                            installmentId={inst.id}
-                            variant="cobalt"
-                            size="sm"
-                            onSuccess={(receipt) =>
-                              markInstallmentPaidLocally(plan.id, inst.id, receipt.receiptNumber)
-                            }
-                          />
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ))
-            ) : (
-              <p className="text-xs text-slate-500">
-                No active milestone billing plans assigned yet.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        {DEMO_CLIENT_PROJECTS.map((project) => {
-          const activeIndex = STAGES.indexOf(project.currentStage);
-          const remaining = Math.max(0, project.totalAmount - project.paidAmount);
-
-          return (
-            <Card key={project.id}>
-              <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-mono text-xs font-semibold text-blue-700">
-                        {project.orderNumber}
-                      </span>
-                      <Badge variant="blue">{project.type.toUpperCase()}</Badge>
-                    </div>
-                    <CardTitle>{project.title}</CardTitle>
-                    <CardDescription className="mt-1">{project.summary}</CardDescription>
-                  </div>
-                  <div className="text-right text-xs">
-                    <p className="text-slate-500">Target Delivery</p>
-                    <p className="font-semibold text-slate-900 inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5 text-blue-600" />
-                      {formatDateIN(project.dueDate)}
-                    </p>
-                  </div>
-                </div>
-              </CardHeader>
-
-              <CardContent className="space-y-6">
-                {/* Visual Pipeline Stepper */}
-                <div className="grid gap-3 sm:grid-cols-4">
-                  {STAGES.map((stage, idx) => {
-                    const completed = idx <= activeIndex;
+                  {plan.installments.map((inst) => {
+                    const calc = calculateInstallmentLateFee(inst, plan.lateFeePolicy);
+                    const pendingProof = paymentProofs.find(
+                      (p) => p.billingPlanId === plan.id && p.installmentId === inst.id && p.status === "pending"
+                    );
                     return (
-                      <div
-                        key={stage}
-                        className={`rounded-xl border p-3 text-xs ${
-                          completed
-                            ? "border-blue-500 bg-blue-50/70 text-blue-950"
-                            : "border-slate-200 bg-slate-50 text-slate-400"
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 font-semibold mb-1">
-                          <CheckCircle2
-                            className={`h-4 w-4 ${completed ? "text-blue-600" : "text-slate-300"}`}
-                          />
-                          <span>Step {idx + 1}</span>
+                      <div key={inst.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4 text-xs">
+                        <div>
+                          <p className="font-bold text-slate-900 text-sm">{inst.label}</p>
+                          <p className="text-slate-500">
+                            Due: {formatDateIN(inst.dueDate)}
+                            {calc.isOverdue && inst.status !== "paid" ? (
+                              <span className="ml-2 text-rose-600 font-semibold inline-flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3" /> Late Fee {formatINR(calc.computedLateFee)}
+                              </span>
+                            ) : null}
+                          </p>
                         </div>
-                        <p className="leading-snug">{stage}</p>
+                        <div className="flex items-center gap-3">
+                          <span className="font-bold text-base text-slate-900">
+                            {formatINR(inst.status === "paid" ? inst.amount : calc.totalPayable)}
+                          </span>
+                          {inst.status === "paid" ? (
+                            <Badge variant="emerald">PAID</Badge>
+                          ) : pendingProof ? (
+                            <Badge variant="amber">PROOF PENDING</Badge>
+                          ) : (
+                            <Button size="sm" variant="cobalt" onClick={() => setPayingInst({ plan, inst })}>
+                              Pay / Submit Proof
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
 
-                {/* Deliverables + Status Notes */}
-                <div className="grid gap-5 lg:grid-cols-2">
-                  <div className="space-y-2.5">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Deliverables &amp; Shared Files
-                    </h4>
-                    {project.deliverables.map((d) => (
-                      <div
-                        key={d.name}
-                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
-                      >
-                        <span className="inline-flex items-center gap-2 font-medium text-slate-800">
-                          <FileText className="h-4 w-4 text-blue-600" />
-                          {d.name}
-                        </span>
-                        <span className="text-[11px] font-mono text-slate-500">{d.type}</span>
+        {payingInst ? (
+          <Card className="border-blue-300 shadow-lg">
+            <CardHeader>
+              <CardTitle>Submit Payment Proof — {payingInst.inst.label}</CardTitle>
+              <CardDescription>UPI: <strong className="font-mono text-emerald-700">{settings.bankDetails.upiId}</strong></CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={submitProof} className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label>Payment Mode</Label>
+                    <select className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" value={proofForm.paymentMode} onChange={(e) => setProofForm({ ...proofForm, paymentMode: e.target.value as PaymentMode })}>
+                      <option value="upi">UPI</option>
+                      <option value="imps">IMPS</option>
+                      <option value="neft">NEFT / RTGS</option>
+                      <option value="cash">Cash (Admin approves after receipt)</option>
+                    </select>
+                  </div>
+                  {proofForm.paymentMode !== "cash" ? (
+                    <div className="space-y-1">
+                      <Label>Transaction ID / UTR</Label>
+                      <Input value={proofForm.transactionId} onChange={(e) => setProofForm({ ...proofForm, transactionId: e.target.value })} />
+                    </div>
+                  ) : null}
+                </div>
+                {proofForm.paymentMode !== "cash" ? (
+                  <FileUploadField label="Payment Screenshot" uid={profile.uid} folder="payment_proofs" fieldKey={`client_${payingInst.inst.id}`} value={proofForm.screenshotUrl} onChange={(u) => setProofForm({ ...proofForm, screenshotUrl: u })} />
+                ) : null}
+                <div className="flex gap-2">
+                  <Button type="submit" variant="cobalt" disabled={submitting}><Send className="h-4 w-4" /> Submit</Button>
+                  <Button type="button" variant="outline" onClick={() => setPayingInst(null)}>Cancel</Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {projects.length === 0 ? (
+          <Card>
+            <CardContent className="p-8 text-center text-xs text-slate-500">
+              No active orders or project trackers assigned to your account yet. Once Dubey IT Group kicks off your project or hardware assembly, real-time milestones will appear here.
+            </CardContent>
+          </Card>
+        ) : (
+          projects.map((project) => {
+            const activeIndex = STAGES.indexOf(project.currentStage);
+            return (
+              <Card key={project.id}>
+                <CardHeader>
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <div>
+                      <span className="font-mono text-xs font-semibold text-blue-700">{project.orderNumber}</span>
+                      <CardTitle>{project.title}</CardTitle>
+                      <CardDescription>{project.summary}</CardDescription>
+                    </div>
+                    <p className="text-xs font-semibold inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-blue-600" /> {formatDateIN(project.dueDate)}</p>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-4">
+                    {STAGES.map((stage, idx) => (
+                      <div key={stage} className={`rounded-xl border p-3 text-xs ${idx <= activeIndex ? "border-blue-500 bg-blue-50/70 text-blue-950" : "border-slate-200 bg-slate-50 text-slate-400"}`}>
+                        <div className="flex items-center gap-1.5 font-semibold mb-1"><CheckCircle2 className="h-4 w-4" /> Step {idx + 1}</div>
+                        <p>{stage}</p>
                       </div>
                     ))}
-                    {project.previewUrl ? (
-                      <a
-                        href={project.previewUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline pt-1"
-                      >
-                        Open Staging Preview <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    ) : null}
                   </div>
-
-                  <div className="space-y-2.5">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Latest Engineer Notes
-                    </h4>
+                  {project.deliverables?.length ? (
                     <div className="space-y-2">
-                      {project.statusNotes.map((n, i) => (
-                        <div key={i} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                          <p className="font-semibold text-slate-900">
-                            {n.author} · <span className="font-normal text-slate-500">{n.date}</span>
-                          </p>
-                          <p className="text-slate-700 mt-1">{n.note}</p>
+                      {project.deliverables.map((d) => (
+                        <div key={d.name} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs">
+                          <span className="inline-flex items-center gap-2 font-medium"><FileText className="h-4 w-4 text-blue-600" /> {d.name}</span>
+                          <span className="text-slate-500">{d.type}</span>
                         </div>
                       ))}
                     </div>
-                  </div>
-                </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            );
+          })
+        )}
 
-                {/* Summary Row */}
-                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4">
-                  <div className="flex flex-wrap gap-5 text-xs">
-                    <div>
-                      <span className="text-slate-500">Total Value:</span>{" "}
-                      <strong className="text-slate-900">{formatINR(project.totalAmount)}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Paid:</span>{" "}
-                      <strong className="text-emerald-700">{formatINR(project.paidAmount)}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Pending Balance:</span>{" "}
-                      <strong className="text-amber-700">{formatINR(remaining)}</strong>
-                    </div>
-                  </div>
-                  {remaining === 0 ? (
-                    <Badge variant="emerald">Fully Paid</Badge>
-                  ) : (
-                    <Badge variant="amber">Pay via Approved Milestones Above</Badge>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
-
-        {/* Invoices */}
         <Card>
-          <CardHeader>
-            <CardTitle>Non-GST Invoices &amp; Payment Receipts</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {clientInvoices.map((inv) => (
-              <div
-                key={inv.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs"
-              >
-                <div>
-                  <p className="font-mono font-semibold text-blue-700">{inv.receiptNumber}</p>
-                  <p className="font-medium text-slate-900 mt-0.5">{inv.itemTitle}</p>
-                  <p className="text-slate-500">{formatDateIN(inv.createdAt)}</p>
+          <CardHeader><CardTitle>Non-GST Invoices &amp; Receipts ({payments.length})</CardTitle></CardHeader>
+          <CardContent className="space-y-2.5">
+            {payments.length === 0 ? (
+              <p className="text-xs text-slate-500">No verified invoices yet.</p>
+            ) : (
+              payments.map((inv) => (
+                <div key={inv.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs">
+                  <div>
+                    <p className="font-mono font-semibold text-blue-700">{inv.receiptNumber}</p>
+                    <p className="font-medium text-slate-900">{inv.itemTitle}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-emerald-700">{formatINR(inv.amount)}</span>
+                    <a href={`/api/receipts/${inv.receiptNumber}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 px-2.5 font-semibold hover:bg-slate-50">
+                      <Download className="h-3.5 w-3.5" /> PDF
+                    </a>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-bold text-emerald-700">{formatINR(inv.amount)}</span>
-                  <a
-                    href={`/api/receipts/${inv.receiptNumber}`}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold hover:bg-slate-50"
-                  >
-                    <Download className="h-3.5 w-3.5" /> Invoice PDF
-                  </a>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
+
+        <MyDocumentsVault documents={documents} />
       </div>
     </PortalShell>
   );

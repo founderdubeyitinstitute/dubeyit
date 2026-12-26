@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import { billingPlanSchema } from "@/lib/validators";
-import { DEMO_BILLING_PLANS } from "@/data/demo-portal";
 import type { BillingPlan } from "@/types";
 
 export async function GET(request: Request) {
@@ -10,10 +9,7 @@ export async function GET(request: Request) {
   const uidFilter = searchParams.get("uid");
 
   if (!configured || !db) {
-    const plans = uidFilter
-      ? DEMO_BILLING_PLANS.filter((p) => p.uid === uidFilter)
-      : DEMO_BILLING_PLANS;
-    return NextResponse.json({ plans, demoMode: true });
+    return NextResponse.json({ plans: [], configured: false });
   }
 
   const decoded = await verifyServerSession(request);
@@ -44,23 +40,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { db, configured } = getFirebaseAdmin();
   if (!configured || !db) {
-    const body = await request.json();
-    const parsed = billingPlanSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid billing plan" },
-        { status: 400 }
-      );
-    }
-    const now = new Date().toISOString();
-    const plan: BillingPlan = {
-      ...parsed.data,
-      id: parsed.data.id || `plan-demo-${Date.now()}`,
-      createdBy: "demo-admin-1",
-      createdAt: now,
-      updatedAt: now,
-    };
-    return NextResponse.json({ ok: true, plan, demoMode: true });
+    return NextResponse.json({ error: "Firebase Admin SDK not configured." }, { status: 503 });
   }
 
   const decoded = await verifyServerSession(request);

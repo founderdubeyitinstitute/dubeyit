@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
-import { DEMO_SYLLABUS_DOWNLOADS } from "@/data/demo-portal";
 import type { SyllabusDownloadLead } from "@/types";
 
 export async function GET(request: Request) {
   const { db, configured } = getFirebaseAdmin();
   if (!configured || !db) {
-    return NextResponse.json({ downloads: DEMO_SYLLABUS_DOWNLOADS, demoMode: true });
+    return NextResponse.json({ downloads: [], configured: false });
   }
 
   const decoded = await verifyServerSession(request);

@@ -111,3 +111,62 @@ export async function sendWeeklyParentWhatsApp(params: {
     ],
   });
 }
+
+export async function sendPaymentPlanAssignedWhatsApp(params: {
+  to: string;
+  userName: string;
+  itemTitle: string;
+  totalAmountINR: number;
+}) {
+  return sendWhatsAppTemplate({
+    to: params.to,
+    templateName: process.env.WHATSAPP_PLAN_ASSIGNED_TEMPLATE || "payment_plan_assigned",
+    bodyParameters: [
+      params.userName,
+      params.itemTitle,
+      `Rs. ${params.totalAmountINR.toLocaleString("en-IN")}`,
+      "https://dubeyitgroup.in/portal",
+    ],
+  });
+}
+
+export async function sendPaymentReminderWhatsApp(params: {
+  to: string;
+  userName: string;
+  installmentLabel: string;
+  dueLabel: string;
+  baseAmountINR: number;
+  lateFeeINR: number;
+  totalPayableINR: number;
+}) {
+  return sendWhatsAppTemplate({
+    to: params.to,
+    templateName: process.env.WHATSAPP_PAYMENT_REMINDER_TEMPLATE || "payment_reminder",
+    bodyParameters: [
+      params.userName,
+      params.installmentLabel,
+      params.dueLabel,
+      `Rs. ${params.baseAmountINR.toLocaleString("en-IN")}`,
+      `Rs. ${params.lateFeeINR.toLocaleString("en-IN")}`,
+      `Rs. ${params.totalPayableINR.toLocaleString("en-IN")}`,
+    ],
+  });
+}
+
+export async function sendConfirmationPackWhatsApp(params: {
+  to: string;
+  userName: string;
+  receiptNumber: string;
+  itemTitle: string;
+}) {
+  return sendWhatsAppTemplate({
+    to: params.to,
+    templateName: process.env.WHATSAPP_RECEIPT_TEMPLATE || "payment_receipt_notice",
+    bodyParameters: [
+      params.userName,
+      params.receiptNumber,
+      params.itemTitle,
+      "https://dubeyitgroup.in/portal",
+    ],
+  });
+}

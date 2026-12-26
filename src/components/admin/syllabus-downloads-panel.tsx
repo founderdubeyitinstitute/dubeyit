@@ -5,12 +5,11 @@ import { Download, Mail, Phone, FileDown, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DEMO_SYLLABUS_DOWNLOADS } from "@/data/demo-portal";
 import { formatDateIN } from "@/lib/utils";
 import type { SyllabusDownloadLead } from "@/types";
 
 export function SyllabusDownloadsPanel() {
-  const [leads, setLeads] = useState<SyllabusDownloadLead[]>(DEMO_SYLLABUS_DOWNLOADS);
+  const [leads, setLeads] = useState<SyllabusDownloadLead[]>([]);
   const [loading, setLoading] = useState(false);
 
   async function refresh() {

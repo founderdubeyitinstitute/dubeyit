@@ -2,7 +2,79 @@ import { z } from "zod";
 
 const phoneRegex = /^[+]?[\d\s-]{10,15}$/;
 
-export const roleSchema = z.enum(["admin", "student", "client", "employee", "partner"]);
+export const roleSchema = z.enum([
+  "admin",
+  "student",
+  "client",
+  "hardware_buyer",
+  "employee",
+  "partner",
+]);
+
+export const publicSignupRoleSchema = z.enum([
+  "student",
+  "client",
+  "hardware_buyer",
+  "employee",
+  "partner",
+]);
+
+export const paymentModeSchema = z.enum(["upi", "imps", "neft", "cash", "razorpay"]);
+
+export const lateFeePolicySchema = z.object({
+  enabled: z.boolean().default(true),
+  type: z.enum(["flat_per_day", "percent_per_day", "flat_once"]).default("flat_per_day"),
+  value: z.number().min(0).max(100000),
+  graceHours: z.number().min(0).max(720).default(24),
+  maxCap: z.number().min(0).max(500000).default(2000),
+});
+
+export const onboardingSettingsSchema = z.object({
+  bookingFees: z.object({
+    student: z.number().int().min(0).max(200000),
+    client: z.number().int().min(0).max(200000),
+    hardware_buyer: z.number().int().min(0).max(200000),
+    employee: z.number().int().min(0).max(200000),
+    partner: z.number().int().min(0).max(200000),
+  }),
+  bankDetails: z.object({
+    accountName: z.string().min(2).max(120),
+    bankName: z.string().min(2).max(120),
+    accountNumber: z.string().max(40).default(""),
+    ifsc: z.string().max(20).default(""),
+    upiId: z.string().min(3).max(100),
+    branch: z.string().max(100).optional().default(""),
+  }),
+  defaultLateFeePolicy: lateFeePolicySchema,
+});
+
+export const paymentProofInputSchema = z
+  .object({
+    purpose: z.enum(["booking_fee", "installment"]),
+    billingPlanId: z.string().max(120).optional(),
+    installmentId: z.string().max(120).optional(),
+    itemTitle: z.string().min(2).max(220),
+    baseAmount: z.number().min(0).max(2000000),
+    lateFeeAmount: z.number().min(0).max(500000).optional().default(0),
+    totalAmount: z.number().min(0).max(2500000),
+    paymentMode: paymentModeSchema,
+    transactionId: z.string().max(120).optional().default(""),
+    screenshotUrl: z.string().max(800).optional().default(""),
+    paidAt: z.string().min(4).max(60),
+    remarks: z.string().max(500).optional().default(""),
+  })
+  .refine(
+    (data) => {
+      if (data.totalAmount <= 0 || data.paymentMode === "cash" || data.paymentMode === "razorpay") {
+        return true;
+      }
+      return Boolean(data.transactionId.trim().length >= 4 || data.screenshotUrl.trim().length >= 8);
+    },
+    {
+      message:
+        "For online/UPI/bank payments, please enter a Transaction ID / UTR or upload a payment screenshot (or select Cash).",
+    }
+  );
 
 export const inquirySchema = z.object({
   source: z.enum(["institute", "store", "services", "corporate", "chatbot", "refer"]),
@@ -60,9 +132,15 @@ export const billingInstallmentSchema = z.object({
   label: z.string().min(2).max(160),
   amount: z.number().int().min(1).max(2000000),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dueDateTime: z.string().max(60).optional(),
   status: z.enum(["pending", "paid"]).default("pending"),
   paidAt: z.string().optional(),
   receiptNumber: z.string().optional(),
+  lateFeeAmount: z.number().min(0).max(500000).optional(),
+  lateFeeWaived: z.boolean().optional(),
+  lateFeeNotes: z.string().max(300).optional(),
+  remindersSent: z.array(z.string()).optional(),
+  lastReminderAt: z.string().optional(),
 });
 
 export const billingPlanSchema = z.object({
@@ -71,7 +149,7 @@ export const billingPlanSchema = z.object({
   userName: z.string().min(2).max(120),
   userEmail: z.string().email().max(120),
   userPhone: z.string().max(30).optional(),
-  userRole: z.enum(["student", "client"]),
+  userRole: z.enum(["student", "client", "hardware_buyer"]),
   purposeType: z.enum(["course_fee", "store_order", "service_invoice"]),
   itemId: z.string().min(1).max(160),
   itemTitle: z.string().min(2).max(200),
@@ -79,7 +157,9 @@ export const billingPlanSchema = z.object({
   discountType: z.enum(["none", "flat", "percent"]),
   discountValue: z.number().min(0).max(2000000),
   finalAmount: z.number().int().min(100).max(2000000),
+  bookingFeeCredit: z.number().int().min(0).max(500000).optional(),
   planType: z.enum(["full", "partial", "emi"]),
+  lateFeePolicy: lateFeePolicySchema.optional(),
   installments: z.array(billingInstallmentSchema).min(1),
   active: z.boolean().default(true),
   notes: z.string().max(600).optional(),
