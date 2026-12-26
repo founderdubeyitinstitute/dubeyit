@@ -319,6 +319,15 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Compressed Free-Tier Uploaded Files (KYC Docs & Payment Screenshots)
+    // Strictly scoped to owner uid & Admin; written only via /api/portal/upload
+    // -------------------------------------------------------------------------
+    match /uploaded_files/{fileId} {
+      allow read: if isAdmin() || isOwner(resource.data.uid);
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
     // Parent Weekly Notification Logs (Admin & Server SDK only)
     // -------------------------------------------------------------------------
     match /notification_logs/{logId} {

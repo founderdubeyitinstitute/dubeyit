@@ -205,6 +205,11 @@ export interface AppUser {
   kycData?: Record<string, unknown>;
   kycSubmittedAt?: string;
   kycVerifiedAt?: string;
+  kycDocsOptional?: boolean;
+  kycDocsWaiverStatus?: "none" | "pending" | "approved" | "rejected";
+  kycDocsWaiverReason?: string;
+  kycDocsWaiverRequestedAt?: string;
+  kycDocsWaiverApprovedBy?: string;
   bookingFeeRequired?: number;
   bookingFeeProofId?: string;
   bookingFeeStatus?: "not_required" | "pending" | "approved" | "rejected";

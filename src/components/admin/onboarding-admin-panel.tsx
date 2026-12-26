@@ -368,14 +368,63 @@ export function OnboardingAdminPanel({ initialSection = "queue" }: { initialSect
 
   const pendingRegistrations = users.filter((u) => u.onboardingStatus === "registered_pending_approval");
   const pendingKycUsers = users.filter((u) => u.onboardingStatus === "kyc_submitted");
+  const awaitingKycUsers = users.filter((u) => u.onboardingStatus === "approved_fill_kyc");
+  const docWaiverRequests = users.filter((u) => u.kycDocsWaiverStatus === "pending");
   const pendingProofs = proofs.filter((p) => p.status === "pending");
+
+  async function handleDocWaiver(u: AppUser, action: "approve_doc_waiver" | "reject_doc_waiver") {
+    setBusyId(`waiver_${u.uid}`);
+    try {
+      const res = await fetch("/api/admin/onboarding", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action, uid: u.uid }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        toast({ title: "Waiver action failed", description: d.error, kind: "error" });
+        return;
+      }
+      if (d.whatsappUrl) setWaLinks((prev) => ({ ...prev, [`waiver_${u.uid}`]: d.whatsappUrl }));
+      toast({
+        title: action === "approve_doc_waiver" ? "Documents made optional for user!" : "Waiver request rejected",
+        kind: "success",
+      });
+      await loadAll();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function toggleDocsOptional(u: AppUser, optional: boolean) {
+    setBusyId(`toggle_${u.uid}`);
+    try {
+      const res = await fetch("/api/admin/onboarding", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action: "toggle_docs_optional", uid: u.uid, docsOptional: optional }),
+      });
+      if (res.ok) {
+        toast({
+          title: optional ? "Documents set to Optional" : "Documents set to Compulsory",
+          description: u.displayName,
+          kind: "success",
+        });
+        await loadAll();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
         <div className="flex flex-wrap gap-2">
           {[
-            { id: "queue" as const, label: `Onboarding Queue (${pendingRegistrations.length + pendingKycUsers.length})` },
+            { id: "queue" as const, label: `Onboarding Queue (${pendingRegistrations.length + pendingKycUsers.length + docWaiverRequests.length})` },
             { id: "payments" as const, label: `Payment Verification (${pendingProofs.length})` },
             { id: "reminders" as const, label: "Late Fees & Reminders" },
             { id: "settings" as const, label: "Booking Fees & Bank Settings" },
@@ -429,6 +478,72 @@ export function OnboardingAdminPanel({ initialSection = "queue" }: { initialSect
                         </a>
                       ) : null}
                     </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Document Waiver Requests ({docWaiverRequests.length})</CardTitle>
+              <CardDescription>Users requesting compulsory KYC document status be removed so they can submit smoothly and share docs later.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {docWaiverRequests.length === 0 ? (
+                <p className="text-xs text-slate-500">No pending document waiver requests.</p>
+              ) : (
+                docWaiverRequests.map((u) => (
+                  <div key={u.uid} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 text-xs">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{u.displayName}</p>
+                      <p className="text-slate-600">{u.email} · {u.role.replace("_", " ").toUpperCase()}</p>
+                      <p className="text-indigo-900 mt-1"><strong>Reason:</strong> {u.kycDocsWaiverReason}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="emerald" disabled={busyId === `waiver_${u.uid}`} onClick={() => void handleDocWaiver(u, "approve_doc_waiver")}>
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Make Docs Optional
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={busyId === `waiver_${u.uid}`} onClick={() => void handleDocWaiver(u, "reject_doc_waiver")}>
+                        <XCircle className="h-3.5 w-3.5 text-rose-600" /> Reject
+                      </Button>
+                      {waLinks[`waiver_${u.uid}`] ? (
+                        <a href={waLinks[`waiver_${u.uid}`]} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-white font-semibold">
+                          <MessageCircle className="h-3.5 w-3.5" /> Send WA
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Approved Users Filling KYC ({awaitingKycUsers.length})</CardTitle>
+              <CardDescription>Proactively make KYC document uploads optional or compulsory for any user.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {awaitingKycUsers.length === 0 ? (
+                <p className="text-xs text-slate-500">No users currently filling KYC.</p>
+              ) : (
+                awaitingKycUsers.map((u) => (
+                  <div key={u.uid} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs">
+                    <div>
+                      <p className="font-bold text-slate-900">{u.displayName} <span className="font-normal text-slate-500">({u.email})</span></p>
+                      <Badge variant={u.kycDocsOptional ? "emerald" : "slate"} className="mt-1">
+                        Docs: {u.kycDocsOptional ? "Optional" : "Compulsory"}
+                      </Badge>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === `toggle_${u.uid}`}
+                      onClick={() => void toggleDocsOptional(u, !u.kycDocsOptional)}
+                    >
+                      {u.kycDocsOptional ? "Set Compulsory" : "Make Optional"}
+                    </Button>
                   </div>
                 ))
               )}

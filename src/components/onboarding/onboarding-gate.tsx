@@ -70,6 +70,10 @@ export function OnboardingGate({
     declarationAccepted: false,
   });
   const [docs, setDocs] = useState<Record<string, string>>({});
+  const [waiverReason, setWaiverReason] = useState("");
+  const [requestingWaiver, setRequestingWaiver] = useState(false);
+  const docsOptional = Boolean(user.kycDocsOptional);
+  const waiverStatus = user.kycDocsWaiverStatus || "none";
   const [bookingPay, setBookingPay] = useState<{
     paymentMode: PaymentMode;
     transactionId: string;
@@ -108,11 +112,68 @@ export function OnboardingGate({
     setDocs((prev) => ({ ...prev, [key]: url }));
   }
 
+  async function handleRequestDocWaiver() {
+    if (waiverReason.trim().length < 5) {
+      toast({
+        title: "Enter a brief reason",
+        description: "Please explain briefly why you need documents made optional (min 5 chars).",
+        kind: "error",
+      });
+      return;
+    }
+    setRequestingWaiver(true);
+    try {
+      const res = await fetch("/api/onboarding/doc-waiver", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ reason: waiverReason.trim() }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        toast({ title: "Request failed", description: d.error, kind: "error" });
+        return;
+      }
+      toast({
+        title: "Waiver request sent to Admin!",
+        description: d.message,
+        kind: "success",
+      });
+      setWaiverReason("");
+      onRefresh();
+    } catch {
+      toast({ title: "Network error sending request", kind: "error" });
+    } finally {
+      setRequestingWaiver(false);
+    }
+  }
+
   async function handleKycSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!kyc.declarationAccepted) {
       toast({ title: "Please accept the declaration checkbox", kind: "error" });
       return;
+    }
+
+    // Validate compulsory documents unless Admin approved a waiver (`kycDocsOptional === true`)
+    if (!docsOptional) {
+      const requiredKeys: Record<string, string[]> = {
+        student: ["passportPhotoUrl", "aadhaarFrontUrl", "aadhaarBackUrl", "marksheetOrIdUrl"],
+        client: ["companyProofUrl"],
+        hardware_buyer: ["idProofUrl"],
+        employee: ["aadhaarFrontUrl", "panCardUrl", "resumeUrl", "qualificationCertUrl"],
+        partner: ["idProofUrl"],
+      };
+      const missing = (requiredKeys[role] || []).filter((k) => !docs[k]);
+      if (missing.length > 0) {
+        toast({
+          title: "Compulsory documents missing",
+          description:
+            "Upload all marked (*) documents, OR send a Document Waiver Request below so Admin can make them optional.",
+          kind: "error",
+        });
+        return;
+      }
     }
 
     if (
@@ -660,11 +721,11 @@ export function OnboardingGate({
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 border-t border-slate-100 pt-4">
-                <FileUploadField label="Passport Photo" uid={user.uid} folder="kyc_docs" fieldKey="passport_photo" value={docs.passportPhotoUrl} onChange={(u) => setDocUrl("passportPhotoUrl", u)} required accept="image/*" />
-                <FileUploadField label="Aadhaar Card (Front)" uid={user.uid} folder="kyc_docs" fieldKey="aadhaar_front" value={docs.aadhaarFrontUrl} onChange={(u) => setDocUrl("aadhaarFrontUrl", u)} required />
-                <FileUploadField label="Aadhaar Card (Back)" uid={user.uid} folder="kyc_docs" fieldKey="aadhaar_back" value={docs.aadhaarBackUrl} onChange={(u) => setDocUrl("aadhaarBackUrl", u)} required />
-                <FileUploadField label="PAN Card (Optional)" uid={user.uid} folder="kyc_docs" fieldKey="pan_card" value={docs.panCardUrl} onChange={(u) => setDocUrl("panCardUrl", u)} />
-                <FileUploadField label="Latest Marksheet / College ID" uid={user.uid} folder="kyc_docs" fieldKey="marksheet_id" value={docs.marksheetOrIdUrl} onChange={(u) => setDocUrl("marksheetOrIdUrl", u)} required />
+                <FileUploadField label="Passport Photo" uid={user.uid} folder="kyc_docs" fieldKey="passport_photo" value={docs.passportPhotoUrl} onChange={(u) => setDocUrl("passportPhotoUrl", u)} required={!docsOptional} accept="image/*" />
+                <FileUploadField label="Aadhaar Card (Front)" uid={user.uid} folder="kyc_docs" fieldKey="aadhaar_front" value={docs.aadhaarFrontUrl} onChange={(u) => setDocUrl("aadhaarFrontUrl", u)} required={!docsOptional} />
+                <FileUploadField label="Aadhaar Card (Back)" uid={user.uid} folder="kyc_docs" fieldKey="aadhaar_back" value={docs.aadhaarBackUrl} onChange={(u) => setDocUrl("aadhaarBackUrl", u)} required={!docsOptional} />
+                <FileUploadField label="PAN Card" uid={user.uid} folder="kyc_docs" fieldKey="pan_card" value={docs.panCardUrl} onChange={(u) => setDocUrl("panCardUrl", u)} />
+                <FileUploadField label="Latest Marksheet / College ID" uid={user.uid} folder="kyc_docs" fieldKey="marksheet_id" value={docs.marksheetOrIdUrl} onChange={(u) => setDocUrl("marksheetOrIdUrl", u)} required={!docsOptional} />
               </div>
             </>
           ) : null}
@@ -687,7 +748,7 @@ export function OnboardingGate({
                 <div className="space-y-1"><Label>Billing Address *</Label><Textarea required value={String(kyc.billingAddress || "")} onChange={(e) => setField("billingAddress", e.target.value)} /></div>
                 <div className="space-y-1"><Label>Scope / Brief Summary *</Label><Textarea required value={String(kyc.projectBrief || "")} onChange={(e) => setField("projectBrief", e.target.value)} /></div>
               </div>
-              <FileUploadField label="Authorized ID / Company Proof" uid={user.uid} folder="kyc_docs" fieldKey="company_proof" value={docs.companyProofUrl} onChange={(u) => setDocUrl("companyProofUrl", u)} required />
+              <FileUploadField label="Authorized ID / Company Proof" uid={user.uid} folder="kyc_docs" fieldKey="company_proof" value={docs.companyProofUrl} onChange={(u) => setDocUrl("companyProofUrl", u)} required={!docsOptional} />
             </>
           ) : null}
 
@@ -705,7 +766,7 @@ export function OnboardingGate({
                 <div className="space-y-1"><Label>Billing Address *</Label><Textarea required value={String(kyc.billingAddress || "")} onChange={(e) => setField("billingAddress", e.target.value)} /></div>
               </div>
               <div className="space-y-1"><Label>Hardware Requirement / Configuration Notes *</Label><Textarea required value={String(kyc.requirementNotes || "")} onChange={(e) => setField("requirementNotes", e.target.value)} /></div>
-              <FileUploadField label="ID Proof Upload" uid={user.uid} folder="kyc_docs" fieldKey="id_proof" value={docs.idProofUrl} onChange={(u) => setDocUrl("idProofUrl", u)} required />
+              <FileUploadField label="ID Proof Upload" uid={user.uid} folder="kyc_docs" fieldKey="id_proof" value={docs.idProofUrl} onChange={(u) => setDocUrl("idProofUrl", u)} required={!docsOptional} />
             </>
           ) : null}
 
@@ -724,10 +785,10 @@ export function OnboardingGate({
               </div>
               <div className="space-y-1"><Label>Full Address *</Label><Textarea required value={String(kyc.address || "")} onChange={(e) => setField("address", e.target.value)} /></div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <FileUploadField label="Aadhaar Card" uid={user.uid} folder="kyc_docs" fieldKey="aadhaar" value={docs.aadhaarFrontUrl} onChange={(u) => setDocUrl("aadhaarFrontUrl", u)} required />
-                <FileUploadField label="PAN Card" uid={user.uid} folder="kyc_docs" fieldKey="pan" value={docs.panCardUrl} onChange={(u) => setDocUrl("panCardUrl", u)} required />
-                <FileUploadField label="Resume (PDF)" uid={user.uid} folder="kyc_docs" fieldKey="resume" value={docs.resumeUrl} onChange={(u) => setDocUrl("resumeUrl", u)} required />
-                <FileUploadField label="Qualification Certificate" uid={user.uid} folder="kyc_docs" fieldKey="qualification" value={docs.qualificationCertUrl} onChange={(u) => setDocUrl("qualificationCertUrl", u)} required />
+                <FileUploadField label="Aadhaar Card" uid={user.uid} folder="kyc_docs" fieldKey="aadhaar" value={docs.aadhaarFrontUrl} onChange={(u) => setDocUrl("aadhaarFrontUrl", u)} required={!docsOptional} />
+                <FileUploadField label="PAN Card" uid={user.uid} folder="kyc_docs" fieldKey="pan" value={docs.panCardUrl} onChange={(u) => setDocUrl("panCardUrl", u)} required={!docsOptional} />
+                <FileUploadField label="Resume (PDF)" uid={user.uid} folder="kyc_docs" fieldKey="resume" value={docs.resumeUrl} onChange={(u) => setDocUrl("resumeUrl", u)} required={!docsOptional} />
+                <FileUploadField label="Qualification Certificate" uid={user.uid} folder="kyc_docs" fieldKey="qualification" value={docs.qualificationCertUrl} onChange={(u) => setDocUrl("qualificationCertUrl", u)} required={!docsOptional} />
               </div>
             </>
           ) : null}
@@ -755,9 +816,60 @@ export function OnboardingGate({
                 <div className="space-y-1"><Label>Bank Account Number *</Label><Input required value={String(kyc.bankAccountNumber || "")} onChange={(e) => setField("bankAccountNumber", e.target.value)} /></div>
                 <div className="space-y-1"><Label>IFSC Code *</Label><Input required value={String(kyc.ifsc || "")} onChange={(e) => setField("ifsc", e.target.value.toUpperCase())} /></div>
               </div>
-              <FileUploadField label="PAN / Aadhaar Upload" uid={user.uid} folder="kyc_docs" fieldKey="partner_id" value={docs.idProofUrl} onChange={(u) => setDocUrl("idProofUrl", u)} required />
+              <FileUploadField label="PAN / Aadhaar Upload" uid={user.uid} folder="kyc_docs" fieldKey="partner_id" value={docs.idProofUrl} onChange={(u) => setDocUrl("idProofUrl", u)} required={!docsOptional} />
             </>
           ) : null}
+
+          {/* DOCUMENT WAIVER REQUEST (Applies to ALL 5 roles when docs are compulsory) */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-2.5 text-xs">
+            {docsOptional ? (
+              <div className="flex items-center gap-2 text-emerald-800 font-semibold">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                Admin approved your document waiver — KYC document uploads are now optional for your account. You can submit this form now and upload documents later.
+              </div>
+            ) : waiverStatus === "pending" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-amber-900">
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  <Clock className="h-4 w-4 text-amber-600 shrink-0" />
+                  Document waiver request is pending Admin approval ({user.kycDocsWaiverReason || "requested"}).
+                </span>
+                <Button type="button" size="sm" variant="outline" onClick={onRefresh}>
+                  Refresh Status
+                </Button>
+              </div>
+            ) : (
+              <>
+                <p className="font-semibold text-slate-800">
+                  Unable to upload compulsory documents right now?
+                </p>
+                <p className="text-slate-600">
+                  Send a quick request to Admin to remove the compulsory status so you can submit
+                  this form immediately and share documents later.
+                  {waiverStatus === "rejected" ? (
+                    <span className="ml-1 text-rose-600 font-medium">(Previous request was rejected — you may request again.)</span>
+                  ) : null}
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    value={waiverReason}
+                    onChange={(e) => setWaiverReason(e.target.value)}
+                    placeholder="Reason (e.g., will bring Aadhaar & marksheet tomorrow at office)"
+                    className="flex-1 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={requestingWaiver}
+                    onClick={() => void handleRequestDocWaiver()}
+                  >
+                    {requestingWaiver ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                    Request Optional Status
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
 
           {/* MANDATORY BOOKING FEE PAYMENT SECTION (Editable by Admin) */}
           {bookingFeeRequired > 0 ? (

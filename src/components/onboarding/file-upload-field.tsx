@@ -1,9 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { Upload, CheckCircle2, Loader2, ExternalLink, X } from "lucide-react";
-import { getFirebaseClient } from "@/lib/firebase/client";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
@@ -19,66 +17,152 @@ interface FileUploadFieldProps {
   helperText?: string;
 }
 
+const MAX_PDF_BYTES = 650 * 1024; // 650 KB so base64 fits cleanly in Firestore doc (< 1 MB)
+const MAX_DATA_URL_LENGTH = 920_000;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Invalid image file."));
+    img.src = dataUrl;
+  });
+}
+
+async function compressImageToDataUrl(file: File): Promise<{ dataUrl: string; mimeType: string; fileName: string }> {
+  const rawUrl = await readFileAsDataUrl(file);
+  const img = await loadImage(rawUrl);
+
+  const renderPass = (maxWidth: number, quality: number): string => {
+    const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return rawUrl;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL("image/jpeg", quality);
+  };
+
+  let compressed = renderPass(1200, 0.72);
+  if (compressed.length > MAX_DATA_URL_LENGTH) {
+    compressed = renderPass(900, 0.55);
+  }
+  if (compressed.length > MAX_DATA_URL_LENGTH) {
+    compressed = renderPass(720, 0.45);
+  }
+
+  const baseName = file.name.replace(/\.[^.]+$/, "");
+  return {
+    dataUrl: compressed,
+    mimeType: "image/jpeg",
+    fileName: `${baseName}.jpg`,
+  };
+}
+
 export function FileUploadField({
   label,
-  uid,
   folder,
   fieldKey,
   value,
   onChange,
   required,
   accept = "image/*,application/pdf",
-  helperText = "JPG, PNG, or PDF (max 10 MB)",
+  helperText = "JPG/PNG/WebP (auto-compressed) or PDF ≤ 650 KB",
 }: FileUploadFieldProps) {
   const { toast } = useToast();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState(0);
 
   async function handleFile(file: File) {
-    if (file.size > 10 * 1024 * 1024) {
-      toast({ title: "File too large", description: "Max allowed size is 10 MB.", kind: "error" });
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    const isImage = file.type.startsWith("image/");
+
+    if (!isPdf && !isImage) {
+      toast({
+        title: "Unsupported file format",
+        description: "Please select a JPG, PNG, WebP image or a PDF under 650 KB.",
+        kind: "error",
+      });
       return;
     }
 
-    const { storage, configured } = getFirebaseClient();
-    if (!configured || !storage) {
+    if (isPdf && file.size > MAX_PDF_BYTES) {
       toast({
-        title: "Storage not configured",
-        description: "Firebase Storage keys are missing in environment.",
+        title: "PDF too large",
+        description: "PDFs must be under 650 KB (or upload a clear photo/screenshot instead).",
         kind: "error",
       });
       return;
     }
 
     setUploading(true);
-    setProgress(0);
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const path = `${folder}/${uid}/${fieldKey}_${Date.now()}_${safeName}`;
-    const storageRef = ref(storage, path);
-
     try {
-      const task = uploadBytesResumable(storageRef, file, {
-        contentType: file.type || "application/octet-stream",
+      let dataUrl: string;
+      let mimeType: string;
+      let fileName: string;
+
+      if (isImage) {
+        const result = await compressImageToDataUrl(file);
+        dataUrl = result.dataUrl;
+        mimeType = result.mimeType;
+        fileName = result.fileName;
+      } else {
+        dataUrl = await readFileAsDataUrl(file);
+        mimeType = "application/pdf";
+        fileName = file.name;
+      }
+
+      if (dataUrl.length > MAX_DATA_URL_LENGTH) {
+        toast({
+          title: "File still too large",
+          description: "Please crop or choose a smaller image/PDF under 650 KB.",
+          kind: "error",
+        });
+        return;
+      }
+
+      const res = await fetch("/api/portal/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          folder,
+          fieldKey,
+          fileName,
+          mimeType,
+          dataUrl,
+        }),
       });
-      await new Promise<void>((resolve, reject) => {
-        task.on(
-          "state_changed",
-          (snap) => {
-            const pct = Math.round((snap.bytesTransferred / snap.totalBytes) * 100);
-            setProgress(pct);
-          },
-          reject,
-          () => resolve()
-        );
-      });
-      const url = await getDownloadURL(task.snapshot.ref);
-      onChange(url);
-      toast({ title: `${label} uploaded`, kind: "success" });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        toast({
+          title: "Upload failed",
+          description: data.error || "Could not save file.",
+          kind: "error",
+        });
+        return;
+      }
+
+      onChange(data.url);
+      toast({ title: `${label} uploaded securely`, kind: "success" });
     } catch (err) {
       toast({
         title: "Upload failed",
-        description: err instanceof Error ? err.message : "Could not upload file.",
+        description: err instanceof Error ? err.message : "Could not process file.",
         kind: "error",
       });
     } finally {
@@ -90,7 +174,12 @@ export function FileUploadField({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-slate-700">
-          {label} {required ? <span className="text-rose-500">*</span> : null}
+          {label}{" "}
+          {required ? (
+            <span className="text-rose-500">*</span>
+          ) : (
+            <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
+          )}
         </span>
         {value ? (
           <div className="flex items-center gap-2 text-[11px]">
@@ -140,7 +229,7 @@ export function FileUploadField({
         {uploading ? (
           <>
             <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-            Uploading... {progress}%
+            Compressing &amp; uploading...
           </>
         ) : value ? (
           <>

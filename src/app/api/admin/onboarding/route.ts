@@ -65,10 +65,14 @@ export async function PATCH(request: Request) {
         | "approve_registration"
         | "reject_registration"
         | "activate_staff"
+        | "approve_doc_waiver"
+        | "reject_doc_waiver"
+        | "toggle_docs_optional"
         | "assign_payment_plan"
         | "update_installment"
         | "send_manual_reminder";
       uid?: string;
+      docsOptional?: boolean;
       rejectionReason?: string;
       bookingFeeOverride?: number;
       plan?: Record<string, unknown>;
@@ -134,6 +138,59 @@ export async function PATCH(request: Request) {
         rejectionReason: body.rejectionReason || "Registration could not be approved.",
       });
       return NextResponse.json({ ok: true, onboardingStatus: "rejected" });
+    }
+
+    if (body.action === "approve_doc_waiver" && body.uid) {
+      const userRef = db.collection("users").doc(body.uid);
+      const snap = await userRef.get();
+      if (!snap.exists) return NextResponse.json({ error: "User not found." }, { status: 404 });
+      const user = snap.data() as AppUser;
+
+      await userRef.update({
+        kycDocsOptional: true,
+        kycDocsWaiverStatus: "approved",
+        kycDocsWaiverApprovedBy: decoded.email || decoded.uid,
+      });
+
+      await sendUserLifecycleEmail({
+        to: user.email,
+        subject: `KYC Documents Made Optional — Submit Your Form Now | ${BUSINESS.parentBrand}`,
+        heading: "Document Waiver Approved",
+        greetingName: user.displayName,
+        paragraphs: [
+          `Admin has approved your request to make KYC document uploads <strong>optional</strong>.`,
+          `You can now submit your onboarding/KYC form smoothly and share your documents later if needed.`,
+        ],
+        ctaLabel: "Complete & Submit Form",
+        ctaUrl: `${BUSINESS.siteUrl}/portal`,
+      }).catch(() => {});
+
+      const waMsg = `Namaste ${user.displayName}! Admin has made KYC document uploads optional for your Dubey IT Group account. Please log in and submit your form now: ${BUSINESS.siteUrl}/portal`;
+
+      return NextResponse.json({
+        ok: true,
+        kycDocsOptional: true,
+        kycDocsWaiverStatus: "approved",
+        whatsappUrl: buildWhatsAppLink(user.phone, waMsg),
+      });
+    }
+
+    if (body.action === "reject_doc_waiver" && body.uid) {
+      await db.collection("users").doc(body.uid).update({
+        kycDocsOptional: false,
+        kycDocsWaiverStatus: "rejected",
+      });
+      return NextResponse.json({ ok: true, kycDocsOptional: false, kycDocsWaiverStatus: "rejected" });
+    }
+
+    if (body.action === "toggle_docs_optional" && body.uid) {
+      const optional = Boolean(body.docsOptional);
+      await db.collection("users").doc(body.uid).update({
+        kycDocsOptional: optional,
+        kycDocsWaiverStatus: optional ? "approved" : "none",
+        kycDocsWaiverApprovedBy: decoded.email || decoded.uid,
+      });
+      return NextResponse.json({ ok: true, kycDocsOptional: optional });
     }
 
     if (body.action === "activate_staff" && body.uid) {

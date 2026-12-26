@@ -53,6 +53,29 @@ export async function POST(request: Request) {
       );
     }
 
+    // Enforce compulsory KYC uploads UNLESS Admin approved a document waiver (kycDocsOptional === true)
+    if (user.kycDocsOptional !== true) {
+      const uploadedDocs = ((body.kycData.documents || {}) as Record<string, string>);
+      const requiredKeys: Record<string, string[]> = {
+        student: ["passportPhotoUrl", "aadhaarFrontUrl", "aadhaarBackUrl", "marksheetOrIdUrl"],
+        client: ["companyProofUrl"],
+        hardware_buyer: ["idProofUrl"],
+        employee: ["aadhaarFrontUrl", "panCardUrl", "resumeUrl", "qualificationCertUrl"],
+        partner: ["idProofUrl"],
+      };
+      const needed = requiredKeys[user.role] || [];
+      const missing = needed.filter((k) => !uploadedDocs[k] || !String(uploadedDocs[k]).trim());
+      if (missing.length > 0) {
+        return NextResponse.json(
+          {
+            error:
+              "Please upload all compulsory KYC documents, OR submit a Document Waiver Request so Admin can make uploads optional for your account.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const settings = await getOnboardingSettings();
     const roleKey = (user.requestedRole || user.role) as keyof typeof settings.bookingFees;
     const feeRequired =
