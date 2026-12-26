@@ -1,3 +1,5 @@
+import { BUSINESS } from "@/config/business";
+
 /**
  * Meta WhatsApp Business Cloud API integration with clean fallback logging.
  * Add WHATSAPP_PHONE_NUMBER_ID & WHATSAPP_ACCESS_TOKEN in `.env.local` to go live.
@@ -125,7 +127,7 @@ export async function sendPaymentPlanAssignedWhatsApp(params: {
       params.userName,
       params.itemTitle,
       `Rs. ${params.totalAmountINR.toLocaleString("en-IN")}`,
-      "https://dubeyitgroup.in/portal",
+      `${BUSINESS.siteUrl}/portal`,
     ],
   });
 }
@@ -166,7 +168,7 @@ export async function sendConfirmationPackWhatsApp(params: {
       params.userName,
       params.receiptNumber,
       params.itemTitle,
-      "https://dubeyitgroup.in/portal",
+      `${BUSINESS.siteUrl}/portal`,
     ],
   });
 }

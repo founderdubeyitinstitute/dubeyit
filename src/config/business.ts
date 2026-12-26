@@ -40,7 +40,7 @@ export const BUSINESS = {
     primary: ["Thane", "Navi Mumbai", "Mumbai", "Panvel"],
     extended: "Pan-India (Online Live Batches & IT Services)",
   },
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://dubeyitgroup.in",
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://dubeyit.vercel.app",
   hours: "Mon – Sun: 9:00 AM – 8:30 PM IST",
 } as const;
 

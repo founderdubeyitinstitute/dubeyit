@@ -1,11 +1,10 @@
-import React from "react";
 import { NextResponse } from "next/server";
-import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
-import { ReceiptPdfDocument } from "@/lib/pdf-templates";
+import { generateReceiptPdfBuffer } from "@/lib/pdf-generator";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import type { BillingPlan, PaymentRecord } from "@/types";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(
   request: Request,
@@ -32,18 +31,19 @@ export async function GET(
 
     const payment = snap.data() as PaymentRecord;
     if (payment.uid !== decoded.uid && decoded.role !== "admin") {
-      return NextResponse.json({ error: "Forbidden: You can only download your own receipts." }, { status: 403 });
+      return NextResponse.json(
+        { error: "Forbidden: You can only download your own receipts." },
+        { status: 403 }
+      );
     }
 
     const planSnap = payment.billingPlanId
       ? await db.collection("billing_plans").doc(payment.billingPlanId).get()
       : null;
 
-    const buffer = await renderToBuffer(
-      React.createElement(ReceiptPdfDocument, {
-        payment,
-        billingPlan: planSnap?.exists ? (planSnap.data() as BillingPlan) : null,
-      }) as unknown as React.ReactElement<DocumentProps>
+    const buffer = await generateReceiptPdfBuffer(
+      payment,
+      planSnap?.exists ? (planSnap.data() as BillingPlan) : null
     );
 
     return new NextResponse(new Uint8Array(buffer), {
@@ -55,7 +55,10 @@ export async function GET(
       },
     });
   } catch (err) {
-    console.error("[Receipt Download Error]", err);
-    return NextResponse.json({ error: "Could not render receipt PDF" }, { status: 500 });
+    console.error("[Receipt Download Error]", err instanceof Error ? err.stack || err.message : err);
+    return NextResponse.json(
+      { error: "Could not render receipt PDF", details: err instanceof Error ? err.message : String(err) },
+      { status: 500 }
+    );
   }
 }

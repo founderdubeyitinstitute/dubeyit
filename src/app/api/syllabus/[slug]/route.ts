@@ -1,13 +1,12 @@
-import React from "react";
 import { NextResponse } from "next/server";
-import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
-import { SyllabusPdfDocument } from "@/lib/pdf-templates";
+import { generateSyllabusPdfBuffer } from "@/lib/pdf-generator";
 import { SEEDED_COURSES } from "@/data/courses";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import { getCoursesCMS } from "@/lib/site-content-server";
 import type { Course } from "@/types";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 function parseDemoCookie(request: Request): { uid: string; email: string; name?: string; phone?: string } | null {
   const cookieName = process.env.SESSION_COOKIE_NAME || "dit_session";
@@ -114,9 +113,7 @@ export async function GET(
       }
     }
 
-    const buffer = await renderToBuffer(
-      React.createElement(SyllabusPdfDocument, { course }) as unknown as React.ReactElement<DocumentProps>
-    );
+    const buffer = await generateSyllabusPdfBuffer(course);
 
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
@@ -127,7 +124,10 @@ export async function GET(
       },
     });
   } catch (err) {
-    console.error("[Syllabus PDF Error]", err);
-    return NextResponse.json({ error: "Failed to generate syllabus PDF" }, { status: 500 });
+    console.error("[Syllabus PDF Error]", err instanceof Error ? err.stack || err.message : err);
+    return NextResponse.json(
+      { error: "Failed to generate syllabus PDF", details: err instanceof Error ? err.message : String(err) },
+      { status: 500 }
+    );
   }
 }

@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
-import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
-import React from "react";
 import { verifyPaymentSchema } from "@/lib/validators";
 import { verifyRazorpayPaymentSignature } from "@/lib/razorpay";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { generateReceiptNumber, sanitizeText } from "@/lib/utils";
-import { ReceiptPdfDocument } from "@/lib/pdf-templates";
+import { generateReceiptPdfBuffer } from "@/lib/pdf-generator";
 import { sendReceiptEmail } from "@/lib/email";
 import { getReferralCodeFromCookie, recordReferralConversion } from "@/lib/referrals-server";
 import type { PaymentRecord } from "@/types";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
@@ -129,11 +128,9 @@ export async function POST(request: Request) {
 
     let pdfBuffer: Buffer | undefined;
     try {
-      pdfBuffer = await renderToBuffer(
-        React.createElement(ReceiptPdfDocument, { payment }) as unknown as React.ReactElement<DocumentProps>
-      );
+      pdfBuffer = await generateReceiptPdfBuffer(payment);
     } catch (pdfErr) {
-      console.error("[Receipt PDF Error]", pdfErr);
+      console.error("[Receipt PDF Error]", pdfErr instanceof Error ? pdfErr.stack || pdfErr.message : pdfErr);
     }
 
     await sendReceiptEmail({ payment, pdfBuffer }).catch((e) =>

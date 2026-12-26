@@ -1,3 +1,4 @@
+import nodemailer from "nodemailer";
 import { Resend } from "resend";
 import { BUSINESS } from "@/config/business";
 import { formatINR } from "@/lib/utils";
@@ -9,23 +10,93 @@ function getResendClient(): Resend | null {
   return new Resend(key);
 }
 
+function getGmailTransporter() {
+  const user = process.env.GMAIL_SMTP_USER?.trim();
+  const pass = process.env.GMAIL_SMTP_APP_PASSWORD?.replace(/\s+/g, "").trim();
+  if (!user || !pass) return null;
+  return {
+    user,
+    transporter: nodemailer.createTransport({
+      service: "gmail",
+      auth: { user, pass },
+    }),
+  };
+}
+
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || `Dubey IT Group <no-reply@dubeyitgroup.in>`;
+
+/**
+ * Unified zero-cost email dispatcher:
+ * 1. Uses Nodemailer Gmail SMTP automatically when GMAIL_SMTP_USER + GMAIL_SMTP_APP_PASSWORD are set.
+ *    (Delivers directly to ANY external student/client inbox for ₹0!)
+ * 2. Otherwise falls back to Resend.
+ * 3. Otherwise logs cleanly without crashing.
+ */
+async function sendMailUnified(params: {
+  to: string | string[];
+  bcc?: string | string[];
+  replyTo?: string;
+  subject: string;
+  html: string;
+  attachments?: { filename: string; content: Buffer }[];
+}): Promise<{ sent: boolean; mode: "gmail-smtp" | "resend" | "fallback-log"; id?: string }> {
+  const gmail = getGmailTransporter();
+  if (gmail) {
+    try {
+      const info = await gmail.transporter.sendMail({
+        from: `"${BUSINESS.parentBrand}" <${gmail.user}>`,
+        to: Array.isArray(params.to) ? params.to.join(", ") : params.to,
+        bcc: params.bcc
+          ? Array.isArray(params.bcc)
+            ? params.bcc.join(", ")
+            : params.bcc
+          : undefined,
+        replyTo: params.replyTo,
+        subject: params.subject,
+        html: params.html,
+        attachments: params.attachments?.map((a) => ({
+          filename: a.filename,
+          content: a.content,
+          contentType: "application/pdf",
+        })),
+      });
+      return { sent: true, mode: "gmail-smtp", id: info.messageId };
+    } catch (err) {
+      console.error("[Gmail SMTP Send Error]", err instanceof Error ? err.message : err);
+      // fall through to Resend if configured
+    }
+  }
+
+  const resend = getResendClient();
+  if (resend) {
+    const response = await resend.emails.send({
+      from: FROM_EMAIL,
+      to: Array.isArray(params.to) ? params.to : [params.to],
+      bcc: params.bcc ? (Array.isArray(params.bcc) ? params.bcc : [params.bcc]) : undefined,
+      replyTo: params.replyTo,
+      subject: params.subject,
+      html: params.html,
+      attachments: params.attachments,
+    });
+    if (response.error) {
+      console.error("[Resend Send Error]", response.error);
+    }
+    return { sent: !response.error, mode: "resend", id: response.data?.id };
+  }
+
+  console.info("[Email Fallback] No Gmail SMTP or Resend configured:", {
+    to: params.to,
+    subject: params.subject,
+    attachments: params.attachments?.map((a) => a.filename),
+  });
+  return { sent: true, mode: "fallback-log" };
+}
 
 export async function sendReceiptEmail(params: {
   payment: PaymentRecord;
   pdfBuffer?: Buffer;
-}): Promise<{ sent: boolean; mode: "live" | "fallback-log"; id?: string }> {
-  const resend = getResendClient();
+}): Promise<{ sent: boolean; mode: "gmail-smtp" | "resend" | "fallback-log"; id?: string }> {
   const { payment, pdfBuffer } = params;
-
-  if (!resend) {
-    console.info("[Resend Fallback] Receipt email skipped (no API key):", {
-      to: payment.payerEmail,
-      receipt: payment.receiptNumber,
-      amount: payment.amount,
-    });
-    return { sent: true, mode: "fallback-log" };
-  }
 
   const html = `
     <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
@@ -41,7 +112,7 @@ export async function sendReceiptEmail(params: {
           <tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#475569;">Purpose</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${payment.itemTitle}</td></tr>
           <tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#475569;">Amount Paid</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#059669;">${formatINR(payment.amount)}</td></tr>
           <tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;color:#475569;">Balance Remaining</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;">${formatINR(payment.balanceRemaining)}</td></tr>
-          <tr><td style="padding:8px 0;color:#475569;">Payment Method</td><td style="padding:8px 0;text-align:right;text-transform:uppercase;">${payment.method.replace("_", " ")}</td></tr>
+          <tr><td style="padding:8px 0;color:#475569;">Payment Method</td><td style="padding:8px 0;text-align:right;text-transform:uppercase;">${payment.method.replace(/_/g, " ")}</td></tr>
         </table>
         <p style="font-size:12px;color:#64748b;">Udyam MSME: ${BUSINESS.registrations.udyam} | Gumasta: ${BUSINESS.registrations.gumasta}<br/>GSTIN: ${BUSINESS.registrations.gstStatus}</p>
         <p style="font-size:12px;color:#64748b;margin-bottom:0;">${BUSINESS.address.full}<br/>Phone/WhatsApp: ${BUSINESS.phone}</p>
@@ -49,18 +120,15 @@ export async function sendReceiptEmail(params: {
     </div>
   `;
 
-  const response = await resend.emails.send({
-    from: FROM_EMAIL,
-    to: [payment.payerEmail],
-    bcc: process.env.ADMIN_NOTIFICATION_EMAIL ? [process.env.ADMIN_NOTIFICATION_EMAIL] : undefined,
+  return sendMailUnified({
+    to: payment.payerEmail,
+    bcc: process.env.ADMIN_NOTIFICATION_EMAIL || undefined,
     subject: `Payment Receipt ${payment.receiptNumber} — ${BUSINESS.parentBrand}`,
     html,
     attachments: pdfBuffer
       ? [{ filename: `${payment.receiptNumber}.pdf`, content: pdfBuffer }]
       : undefined,
   });
-
-  return { sent: !response.error, mode: "live", id: response.data?.id };
 }
 
 export async function sendWeeklyParentReportEmail(params: {
@@ -71,20 +139,13 @@ export async function sendWeeklyParentReportEmail(params: {
   attendancePct: number;
   topicsCovered: string[];
   pendingFee: number;
-}): Promise<{ sent: boolean; mode: "live" | "fallback-log" }> {
-  const resend = getResendClient();
-  if (!resend) {
-    console.info("[Resend Fallback] Weekly Parent Report:", params);
-    return { sent: true, mode: "fallback-log" };
-  }
-
+}) {
   const topicsList = params.topicsCovered.length
     ? params.topicsCovered.map((t) => `<li style="margin:4px 0;">${t}</li>`).join("")
     : "<li>No new signed-off topics logged this week.</li>";
 
-  const response = await resend.emails.send({
-    from: FROM_EMAIL,
-    to: [params.parentEmail],
+  return sendMailUnified({
+    to: params.parentEmail,
     subject: `Weekly Progress Report: ${params.studentName} — Dubey IT Institute`,
     html: `
       <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
@@ -112,8 +173,6 @@ export async function sendWeeklyParentReportEmail(params: {
       </div>
     `,
   });
-
-  return { sent: !response.error, mode: "live" };
 }
 
 export async function sendInquiryAlertEmail(params: {
@@ -125,16 +184,9 @@ export async function sendInquiryAlertEmail(params: {
   subject: string;
   message: string;
 }) {
-  const resend = getResendClient();
   const to = process.env.ADMIN_NOTIFICATION_EMAIL || BUSINESS.email;
-  if (!resend) {
-    console.info("[Resend Fallback] Inquiry Alert:", params);
-    return { sent: true, mode: "fallback-log" as const };
-  }
-
-  const response = await resend.emails.send({
-    from: FROM_EMAIL,
-    to: [to],
+  return sendMailUnified({
+    to,
     replyTo: params.email,
     subject: `[${params.source.toUpperCase()}] New Lead: ${params.subject}`,
     html: `
@@ -147,8 +199,6 @@ export async function sendInquiryAlertEmail(params: {
       <p><strong>Message:</strong><br/>${params.message.replace(/\n/g, "<br/>")}</p>
     `,
   });
-
-  return { sent: !response.error, mode: "live" as const };
 }
 
 export async function sendAdminAlertEmail(params: {
@@ -156,17 +206,10 @@ export async function sendAdminAlertEmail(params: {
   heading: string;
   lines: string[];
 }) {
-  const resend = getResendClient();
   const to = process.env.ADMIN_NOTIFICATION_EMAIL || BUSINESS.email;
-  if (!resend) {
-    console.info("[Resend Fallback] Admin Alert:", params);
-    return { sent: true, mode: "fallback-log" as const };
-  }
-
   const body = params.lines.map((l) => `<p style="margin:6px 0;font-size:14px;">${l}</p>`).join("");
-  const response = await resend.emails.send({
-    from: FROM_EMAIL,
-    to: [to],
+  return sendMailUnified({
+    to,
     subject: params.subject,
     html: `
       <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
@@ -180,8 +223,6 @@ export async function sendAdminAlertEmail(params: {
       </div>
     `,
   });
-
-  return { sent: !response.error, mode: "live" as const };
 }
 
 export async function sendUserLifecycleEmail(params: {
@@ -194,24 +235,13 @@ export async function sendUserLifecycleEmail(params: {
   ctaUrl?: string;
   attachments?: { filename: string; content: Buffer }[];
 }) {
-  const resend = getResendClient();
-  if (!resend) {
-    console.info("[Resend Fallback] User Lifecycle Email:", {
-      to: params.to,
-      subject: params.subject,
-      attachments: params.attachments?.map((a) => a.filename),
-    });
-    return { sent: true, mode: "fallback-log" as const };
-  }
-
   const pHtml = params.paragraphs
     .map((p) => `<p style="margin:10px 0;font-size:14px;line-height:1.55;color:#334155;">${p}</p>`)
     .join("");
 
-  const response = await resend.emails.send({
-    from: FROM_EMAIL,
-    to: [params.to],
-    bcc: process.env.ADMIN_NOTIFICATION_EMAIL ? [process.env.ADMIN_NOTIFICATION_EMAIL] : undefined,
+  return sendMailUnified({
+    to: params.to,
+    bcc: process.env.ADMIN_NOTIFICATION_EMAIL || undefined,
     subject: params.subject,
     html: `
       <div style="font-family:Inter,Arial,sans-serif;max-width:620px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
@@ -239,6 +269,4 @@ export async function sendUserLifecycleEmail(params: {
     `,
     attachments: params.attachments,
   });
-
-  return { sent: !response.error, mode: "live" as const };
 }

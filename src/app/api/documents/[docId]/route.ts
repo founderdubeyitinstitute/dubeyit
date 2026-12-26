@@ -1,23 +1,22 @@
-import React from "react";
 import { NextResponse } from "next/server";
-import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import {
-  AdmissionOnboardingPdfDocument,
-  ReceiptPdfDocument,
-  SyllabusPdfDocument,
-  WelcomeScopeSummaryPdfDocument,
-} from "@/lib/pdf-templates";
+  generateAdmissionOnboardingPdfBuffer,
+  generateReceiptPdfBuffer,
+  generateSyllabusPdfBuffer,
+  generateWelcomeScopePdfBuffer,
+} from "@/lib/pdf-generator";
 import { getCoursesCMS } from "@/lib/site-content-server";
 import type { AppUser, BillingPlan, PaymentRecord, UserVaultDocument } from "@/types";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(
   request: Request,
   context: { params: Promise<{ docId: string }> }
 ) {
-  const { db, storage, configured } = getFirebaseAdmin();
+  const { db, configured } = getFirebaseAdmin();
   if (!configured || !db) {
     return NextResponse.json({ error: "Firebase Admin SDK not configured." }, { status: 503 });
   }
@@ -37,24 +36,10 @@ export async function GET(
 
     const docMeta = snap.data() as UserVaultDocument;
     if (docMeta.uid !== decoded.uid && decoded.role !== "admin") {
-      return NextResponse.json({ error: "Forbidden: You can only download your own documents." }, { status: 403 });
-    }
-
-    // Attempt cached Storage copy first
-    if (docMeta.storagePath && storage) {
-      try {
-        const [buf] = await storage.bucket().file(docMeta.storagePath).download();
-        return new NextResponse(new Uint8Array(buf), {
-          status: 200,
-          headers: {
-            "Content-Type": "application/pdf",
-            "Content-Disposition": `attachment; filename="${docMeta.fileName}"`,
-            "Cache-Control": "private, no-store",
-          },
-        });
-      } catch {
-        // Fallback to live regeneration below
-      }
+      return NextResponse.json(
+        { error: "Forbidden: You can only download your own documents." },
+        { status: 403 }
+      );
     }
 
     let pdfBuffer: Buffer | null = null;
@@ -66,22 +51,18 @@ export async function GET(
         const planSnap = payment.billingPlanId
           ? await db.collection("billing_plans").doc(payment.billingPlanId).get()
           : null;
-        pdfBuffer = await renderToBuffer(
-          React.createElement(ReceiptPdfDocument, {
-            payment,
-            billingPlan: planSnap?.exists ? (planSnap.data() as BillingPlan) : null,
-          }) as unknown as React.ReactElement<DocumentProps>
+        pdfBuffer = await generateReceiptPdfBuffer(
+          payment,
+          planSnap?.exists ? (planSnap.data() as BillingPlan) : null
         );
       }
     } else if (docMeta.category === "admission_form" || docMeta.category === "onboarding_form") {
       const uSnap = await db.collection("users").doc(docMeta.uid).get();
       const plansSnap = await db.collection("billing_plans").where("uid", "==", docMeta.uid).limit(1).get();
       if (uSnap.exists) {
-        pdfBuffer = await renderToBuffer(
-          React.createElement(AdmissionOnboardingPdfDocument, {
-            user: uSnap.data() as AppUser,
-            billingPlan: !plansSnap.empty ? (plansSnap.docs[0].data() as BillingPlan) : null,
-          }) as unknown as React.ReactElement<DocumentProps>
+        pdfBuffer = await generateAdmissionOnboardingPdfBuffer(
+          uSnap.data() as AppUser,
+          !plansSnap.empty ? (plansSnap.docs[0].data() as BillingPlan) : null
         );
       }
     } else if (
@@ -92,20 +73,16 @@ export async function GET(
       const uSnap = await db.collection("users").doc(docMeta.uid).get();
       const plansSnap = await db.collection("billing_plans").where("uid", "==", docMeta.uid).limit(1).get();
       if (uSnap.exists) {
-        pdfBuffer = await renderToBuffer(
-          React.createElement(WelcomeScopeSummaryPdfDocument, {
-            user: uSnap.data() as AppUser,
-            billingPlan: !plansSnap.empty ? (plansSnap.docs[0].data() as BillingPlan) : null,
-          }) as unknown as React.ReactElement<DocumentProps>
+        pdfBuffer = await generateWelcomeScopePdfBuffer(
+          uSnap.data() as AppUser,
+          !plansSnap.empty ? (plansSnap.docs[0].data() as BillingPlan) : null
         );
       }
     } else if (docMeta.category === "syllabus" && docMeta.referenceId) {
       const { courses } = await getCoursesCMS();
       const course = courses.find((c) => c.slug === docMeta.referenceId || c.id === docMeta.referenceId);
       if (course) {
-        pdfBuffer = await renderToBuffer(
-          React.createElement(SyllabusPdfDocument, { course }) as unknown as React.ReactElement<DocumentProps>
-        );
+        pdfBuffer = await generateSyllabusPdfBuffer(course);
       }
     }
 
@@ -122,7 +99,10 @@ export async function GET(
       },
     });
   } catch (err) {
-    console.error("[Vault Document GET Error]", err);
-    return NextResponse.json({ error: "Failed to generate document PDF." }, { status: 500 });
+    console.error("[Vault Document GET Error]", err instanceof Error ? err.stack || err.message : err);
+    return NextResponse.json(
+      { error: "Failed to generate document PDF.", details: err instanceof Error ? err.message : String(err) },
+      { status: 500 }
+    );
   }
 }

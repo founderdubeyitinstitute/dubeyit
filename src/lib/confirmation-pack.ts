@@ -1,12 +1,10 @@
-import React from "react";
-import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import {
-  AdmissionOnboardingPdfDocument,
-  ReceiptPdfDocument,
-  SyllabusPdfDocument,
-  WelcomeScopeSummaryPdfDocument,
-} from "@/lib/pdf-templates";
+  generateAdmissionOnboardingPdfBuffer,
+  generateReceiptPdfBuffer,
+  generateSyllabusPdfBuffer,
+  generateWelcomeScopePdfBuffer,
+} from "@/lib/pdf-generator";
 import { getCoursesCMS } from "@/lib/site-content-server";
 import { sendUserLifecycleEmail } from "@/lib/email";
 import { sendConfirmationPackWhatsApp } from "@/lib/whatsapp";
@@ -21,7 +19,7 @@ export async function issueConfirmationPackAndVault(params: {
   billingPlan?: BillingPlan | null;
   isFirstConfirmation: boolean;
 }): Promise<{ documents: UserVaultDocument[]; whatsappUrl: string }> {
-  const { db, storage, configured } = getFirebaseAdmin();
+  const { db, configured } = getFirebaseAdmin();
   const { user, payment, billingPlan, isFirstConfirmation } = params;
   const now = new Date().toISOString();
   const attachments: { filename: string; content: Buffer }[] = [];
@@ -35,22 +33,6 @@ export async function issueConfirmationPackAndVault(params: {
     buffer: Buffer;
     referenceId?: string;
   }) {
-    let storagePath: string | undefined;
-    if (configured && storage) {
-      try {
-        const bucket = storage.bucket();
-        storagePath = `vault_docs/${user.uid}/${paramsDoc.fileName}`;
-        const file = bucket.file(storagePath);
-        await file.save(paramsDoc.buffer, {
-          contentType: "application/pdf",
-          metadata: { cacheControl: "private, max-age=3600" },
-        });
-      } catch (e) {
-        console.warn("[Storage Vault Upload Warning]", e);
-        storagePath = undefined;
-      }
-    }
-
     const docRecord: UserVaultDocument = {
       id: paramsDoc.id,
       uid: user.uid,
@@ -59,7 +41,6 @@ export async function issueConfirmationPackAndVault(params: {
       fileName: paramsDoc.fileName,
       downloadUrl: `/api/documents/${paramsDoc.id}`,
       referenceId: paramsDoc.referenceId,
-      storagePath,
       createdAt: now,
     };
 
@@ -73,12 +54,7 @@ export async function issueConfirmationPackAndVault(params: {
 
   // 1. Official Receipt / Non-GST Invoice PDF
   try {
-    const receiptBuf = await renderToBuffer(
-      React.createElement(ReceiptPdfDocument, {
-        payment,
-        billingPlan: billingPlan || null,
-      }) as unknown as React.ReactElement<DocumentProps>
-    );
+    const receiptBuf = await generateReceiptPdfBuffer(payment, billingPlan || null);
     await persistDoc({
       id: `receipt_${payment.receiptNumber}`,
       title: `Payment Receipt — ${payment.receiptNumber} (${formatINR(payment.amount)})`,
@@ -88,18 +64,13 @@ export async function issueConfirmationPackAndVault(params: {
       referenceId: payment.receiptNumber,
     });
   } catch (err) {
-    console.error("[Confirmation Pack Receipt Error]", err);
+    console.error("[Confirmation Pack Receipt Error]", err instanceof Error ? err.stack || err.message : err);
   }
 
-  // 2. On first confirmation (or always for first pack), generate Admission/Onboarding Form + Welcome/Scope + Syllabus
+  // 2. On first confirmation, generate Admission/Onboarding Form + Welcome/Scope + Syllabus
   if (isFirstConfirmation) {
     try {
-      const formBuf = await renderToBuffer(
-        React.createElement(AdmissionOnboardingPdfDocument, {
-          user,
-          billingPlan: billingPlan || null,
-        }) as unknown as React.ReactElement<DocumentProps>
-      );
+      const formBuf = await generateAdmissionOnboardingPdfBuffer(user, billingPlan || null);
       await persistDoc({
         id: `form_${user.uid}`,
         title:
@@ -111,16 +82,11 @@ export async function issueConfirmationPackAndVault(params: {
         buffer: formBuf,
       });
     } catch (err) {
-      console.error("[Admission/Onboarding PDF Error]", err);
+      console.error("[Admission/Onboarding PDF Error]", err instanceof Error ? err.stack || err.message : err);
     }
 
     try {
-      const welcomeBuf = await renderToBuffer(
-        React.createElement(WelcomeScopeSummaryPdfDocument, {
-          user,
-          billingPlan: billingPlan || null,
-        }) as unknown as React.ReactElement<DocumentProps>
-      );
+      const welcomeBuf = await generateWelcomeScopePdfBuffer(user, billingPlan || null);
       await persistDoc({
         id: `welcome_${user.uid}`,
         title:
@@ -139,10 +105,9 @@ export async function issueConfirmationPackAndVault(params: {
         buffer: welcomeBuf,
       });
     } catch (err) {
-      console.error("[Welcome/Scope PDF Error]", err);
+      console.error("[Welcome/Scope PDF Error]", err instanceof Error ? err.stack || err.message : err);
     }
 
-    // Student syllabus PDF
     if (user.role === "student") {
       try {
         const kycCourse = String((user.kycData as Record<string, unknown> | undefined)?.selectedCourse || "");
@@ -155,11 +120,7 @@ export async function issueConfirmationPackAndVault(params: {
             c.shortTitle.toLowerCase() === kycCourse.toLowerCase()
         );
         if (matchedCourse) {
-          const syllabusBuf = await renderToBuffer(
-            React.createElement(SyllabusPdfDocument, {
-              course: matchedCourse,
-            }) as unknown as React.ReactElement<DocumentProps>
-          );
+          const syllabusBuf = await generateSyllabusPdfBuffer(matchedCourse);
           await persistDoc({
             id: `syllabus_${user.uid}_${matchedCourse.slug}`,
             title: `Official Syllabus — ${matchedCourse.shortTitle}`,
@@ -170,12 +131,11 @@ export async function issueConfirmationPackAndVault(params: {
           });
         }
       } catch (err) {
-        console.error("[Student Syllabus PDF Error]", err);
+        console.error("[Student Syllabus PDF Error]", err instanceof Error ? err.stack || err.message : err);
       }
     }
   }
 
-  // Send Confirmation Pack Email via Resend
   await sendUserLifecycleEmail({
     to: payment.payerEmail,
     subject: isFirstConfirmation

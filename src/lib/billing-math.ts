@@ -40,8 +40,8 @@ export function getInstallmentDueTimestamp(inst: Pick<BillingInstallment, "dueDa
     const parsed = new Date(inst.dueDateTime).getTime();
     if (!Number.isNaN(parsed)) return parsed;
   }
-  // Treat YYYY-MM-DD as end of day (6:00 PM IST / 12:30 UTC) so users get full due day
-  const fallback = new Date(`${inst.dueDate}T18:00:00+05:30`).getTime();
+  // Treat YYYY-MM-DD as end of day in IST (23:59:59+05:30) so an installment due today is NOT marked overdue today
+  const fallback = new Date(`${inst.dueDate}T23:59:59+05:30`).getTime();
   return Number.isNaN(fallback) ? Date.now() : fallback;
 }
 
