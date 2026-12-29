@@ -20,6 +20,45 @@ export const publicSignupRoleSchema = z.enum([
 ]);
 
 export const paymentModeSchema = z.enum(["upi", "imps", "neft", "cash", "razorpay"]);
+export const activePaymentModeSchema = z.enum(["UPI_DIRECT", "RAZORPAY", "BOTH"]);
+export const bankAccountTypeSchema = z.enum(["Savings", "Current"]);
+export const upiAppNameSchema = z.enum(["GPay", "PhonePe", "Paytm", "Bank Transfer", "Cash", "Razorpay"]);
+
+export const paymentConfigSchema = z.object({
+  activeMode: activePaymentModeSchema.default("UPI_DIRECT"),
+  merchantName: z.string().trim().min(2, "Merchant name is required").max(120),
+  merchantUpiId: z
+    .string()
+    .trim()
+    .min(3, "Valid UPI ID is required")
+    .max(100)
+    .regex(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/, "Enter a valid UPI ID (e.g., name@bank)"),
+  customQrImageBase64: z
+    .string()
+    .max(700_000, "Compressed QR image is too large (max ~500 KB)")
+    .optional()
+    .default("")
+    .refine(
+      (v) => !v || v.startsWith("data:image/"),
+      "Custom QR must be a valid image data URL"
+    ),
+  bankAccountHolder: z.string().trim().min(2, "Account holder name is required").max(120),
+  bankName: z.string().trim().min(2, "Bank name is required").max(120),
+  bankAccountNumber: z.string().trim().max(40).default(""),
+  bankIfsc: z
+    .string()
+    .trim()
+    .max(20)
+    .default("")
+    .transform((v) => v.toUpperCase()),
+  bankAccountType: bankAccountTypeSchema.default("Savings"),
+  bankBranch: z.string().trim().max(100).optional().default(""),
+  razorpayEnabled: z.boolean().default(false),
+});
+
+export function isValidTwelveDigitUtr(value: string): boolean {
+  return /^\d{12}$/.test(value.trim());
+}
 
 export const lateFeePolicySchema = z.object({
   enabled: z.boolean().default(true),
@@ -58,6 +97,7 @@ export const paymentProofInputSchema = z
     lateFeeAmount: z.number().min(0).max(500000).optional().default(0),
     totalAmount: z.number().min(0).max(2500000),
     paymentMode: paymentModeSchema,
+    paymentApp: upiAppNameSchema.optional(),
     transactionId: z.string().max(120).optional().default(""),
     screenshotUrl: z.string().max(800).optional().default(""),
     paidAt: z.string().min(4).max(60),
@@ -68,11 +108,11 @@ export const paymentProofInputSchema = z
       if (data.totalAmount <= 0 || data.paymentMode === "cash" || data.paymentMode === "razorpay") {
         return true;
       }
-      return Boolean(data.transactionId.trim().length >= 4 || data.screenshotUrl.trim().length >= 8);
+      return /^\d{12}$/.test(data.transactionId.trim());
     },
     {
       message:
-        "For online/UPI/bank payments, please enter a Transaction ID / UTR or upload a payment screenshot (or select Cash).",
+        "Please enter the exact 12-digit UTR / Transaction Reference Number (or select Cash if paying in person).",
     }
   );
 

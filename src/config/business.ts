@@ -27,8 +27,9 @@ export const BUSINESS = {
   whatsappDigits: "919987823257",
   whatsappUrl: (message?: string) =>
     `https://wa.me/919987823257${message ? `?text=${encodeURIComponent(message)}` : ""}`,
-  email: "vikasashokdubey98@gmail.com",
-  emailHref: "mailto:vikasashokdubey98@gmail.com",
+  email: "founder.dubeyitinstitute@gmail.com",
+  emailHref: "mailto:founder.dubeyitinstitute@gmail.com",
+  secondaryEmail: "vikasashokdubey98@gmail.com",
   registrations: {
     udyam: "UDYAM-MH-33-0829012",
     udyamNic: "NIC 85500 – Educational Support Services",
@@ -43,6 +44,14 @@ export const BUSINESS = {
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://dubeyit.vercel.app",
   hours: "Mon – Sun: 9:00 AM – 8:30 PM IST",
 } as const;
+
+export const COMPLIANCE_LINKS = [
+  { label: "Privacy Policy", href: "/privacy-policy" },
+  { label: "Terms & Conditions", href: "/terms-and-conditions" },
+  { label: "Refund Policy", href: "/refund-policy" },
+  { label: "Service Delivery Policy", href: "/service-delivery-policy" },
+  { label: "Contact Us", href: "/contact" },
+] as const;
 
 export const GROUP_PORTAL_LINKS = [
   { label: "Master Gateway", href: "/", short: "Group Home" },

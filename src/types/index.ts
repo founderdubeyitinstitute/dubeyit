@@ -11,6 +11,33 @@ export type OnboardingStatus =
 
 export type PaymentMode = "upi" | "imps" | "neft" | "cash" | "razorpay";
 
+export type ActivePaymentMode = "UPI_DIRECT" | "RAZORPAY" | "BOTH";
+export type BankAccountType = "Savings" | "Current";
+export type UpiAppName = "GPay" | "PhonePe" | "Paytm" | "Bank Transfer" | "Cash" | "Razorpay";
+
+export interface PaymentConfig {
+  activeMode: ActivePaymentMode;
+  merchantName: string;
+  merchantUpiId: string;
+  customQrImageBase64?: string;
+  bankAccountHolder: string;
+  bankName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  bankAccountType: BankAccountType;
+  bankBranch?: string;
+  razorpayEnabled: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface PublicPaymentConfig extends PaymentConfig {
+  razorpayServerConfigured: boolean;
+  razorpayPublicKeyConfigured: boolean;
+  razorpayReady: boolean;
+  razorpayKeyId?: string;
+}
+
 export interface LateFeePolicy {
   enabled: boolean;
   type: "flat_per_day" | "percent_per_day" | "flat_once";
@@ -152,11 +179,13 @@ export interface PaymentProofSubmission {
   lateFeeAmount: number;
   totalAmount: number;
   paymentMode: PaymentMode;
+  paymentApp?: UpiAppName;
   transactionId?: string;
   screenshotUrl?: string;
   paidAt: string;
   remarks?: string;
   status: "pending" | "approved" | "rejected";
+  verificationStatus?: "PENDING" | "VERIFIED" | "REJECTED";
   rejectionReason?: string;
   receiptNumber?: string;
   createdAt: string;

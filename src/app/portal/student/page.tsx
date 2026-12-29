@@ -9,16 +9,17 @@ import {
   ShieldCheck,
   AlertTriangle,
   Loader2,
-  Send,
 } from "lucide-react";
 import { PortalShell } from "@/components/portal/portal-shell";
 import { OnboardingGate } from "@/components/onboarding/onboarding-gate";
 import { MyDocumentsVault } from "@/components/portal/my-documents-vault";
-import { FileUploadField } from "@/components/onboarding/file-upload-field";
+import {
+  SmartPaymentCheckout,
+  type SmartPaymentFormValues,
+} from "@/components/shared/smart-payment-checkout";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { calculateInstallmentLateFee, DEFAULT_ONBOARDING_SETTINGS } from "@/lib/billing-math";
@@ -29,9 +30,9 @@ import type {
   BillingInstallment,
   BillingPlan,
   OnboardingSettings,
-  PaymentMode,
   PaymentProofSubmission,
   PaymentRecord,
+  PublicPaymentConfig,
   UserVaultDocument,
 } from "@/types";
 
@@ -41,6 +42,7 @@ export default function StudentDashboardPage() {
   const [loadingData, setLoadingData] = useState(true);
   const [profile, setProfile] = useState<AppUser | null>(null);
   const [settings, setSettings] = useState<OnboardingSettings>(DEFAULT_ONBOARDING_SETTINGS);
+  const [paymentConfig, setPaymentConfig] = useState<PublicPaymentConfig | null>(null);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -48,12 +50,13 @@ export default function StudentDashboardPage() {
   const [documents, setDocuments] = useState<UserVaultDocument[]>([]);
 
   const [payingInst, setPayingInst] = useState<{ plan: BillingPlan; inst: BillingInstallment } | null>(null);
-  const [proofForm, setProofForm] = useState<{
-    paymentMode: PaymentMode;
-    transactionId: string;
-    screenshotUrl: string;
-    remarks: string;
-  }>({ paymentMode: "upi", transactionId: "", screenshotUrl: "", remarks: "" });
+  const [proofForm, setProofForm] = useState<SmartPaymentFormValues>({
+    paymentMode: "upi",
+    paymentApp: "GPay",
+    transactionId: "",
+    screenshotUrl: "",
+    remarks: "",
+  });
   const [submitting, setSubmitting] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
@@ -64,6 +67,7 @@ export default function StudentDashboardPage() {
       const d = await res.json();
       if (d.user) setProfile(d.user);
       if (d.settings) setSettings(d.settings);
+      if (d.paymentConfig) setPaymentConfig(d.paymentConfig);
       if (Array.isArray(d.attendanceLogs)) setLogs(d.attendanceLogs);
       if (Array.isArray(d.billingPlans)) setBillingPlans(d.billingPlans);
       if (Array.isArray(d.payments)) setPayments(d.payments);
@@ -114,12 +118,11 @@ export default function StudentDashboardPage() {
     if (
       proofForm.paymentMode !== "cash" &&
       proofForm.paymentMode !== "razorpay" &&
-      proofForm.transactionId.trim().length < 4 &&
-      !proofForm.screenshotUrl
+      !/^\d{12}$/.test(proofForm.transactionId.trim())
     ) {
       toast({
-        title: "Provide UTR or screenshot",
-        description: "Or choose Cash if paying in person.",
+        title: "Exact 12-digit UTR required",
+        description: "Enter the exact 12-digit UTR / Reference Number (or choose Cash).",
         kind: "error",
       });
       return;
@@ -140,6 +143,7 @@ export default function StudentDashboardPage() {
           lateFeeAmount: calc.computedLateFee,
           totalAmount: calc.totalPayable,
           paymentMode: proofForm.paymentMode,
+          paymentApp: proofForm.paymentApp,
           transactionId: proofForm.transactionId,
           screenshotUrl: proofForm.screenshotUrl,
           paidAt: new Date().toISOString(),
@@ -153,7 +157,7 @@ export default function StudentDashboardPage() {
       }
       toast({ title: "Payment proof submitted!", description: d.message, kind: "success" });
       setPayingInst(null);
-      setProofForm({ paymentMode: "upi", transactionId: "", screenshotUrl: "", remarks: "" });
+      setProofForm({ paymentMode: "upi", paymentApp: "GPay", transactionId: "", screenshotUrl: "", remarks: "" });
       await loadWorkspace();
     } finally {
       setSubmitting(false);
@@ -192,6 +196,7 @@ export default function StudentDashboardPage() {
         <OnboardingGate
           user={profile}
           settings={settings}
+          paymentConfig={paymentConfig}
           billingPlans={billingPlans}
           paymentProofs={paymentProofs}
           onRefresh={() => void loadWorkspace()}
@@ -324,40 +329,39 @@ export default function StudentDashboardPage() {
       {payingInst ? (
         <Card className="border-indigo-300 shadow-lg">
           <CardHeader>
-            <CardTitle>Submit Payment Proof — {payingInst.inst.label}</CardTitle>
+            <CardTitle>Complete Payment — {payingInst.inst.label}</CardTitle>
             <CardDescription>
-              UPI: <strong className="font-mono text-emerald-700">{settings.bankDetails.upiId}</strong>
+              Exact Payable:{" "}
+              <strong>
+                {formatINR(
+                  calculateInstallmentLateFee(payingInst.inst, payingInst.plan.lateFeePolicy).totalPayable
+                )}
+              </strong>
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={submitInstallmentProof} className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Payment Mode *</Label>
-                  <select className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" value={proofForm.paymentMode} onChange={(e) => setProofForm({ ...proofForm, paymentMode: e.target.value as PaymentMode })}>
-                    <option value="upi">UPI</option>
-                    <option value="imps">IMPS</option>
-                    <option value="neft">NEFT / RTGS</option>
-                    <option value="cash">Cash (Admin approves after receipt)</option>
-                  </select>
-                </div>
-                {proofForm.paymentMode !== "cash" ? (
-                  <div className="space-y-1">
-                    <Label>Transaction ID / UTR</Label>
-                    <Input value={proofForm.transactionId} onChange={(e) => setProofForm({ ...proofForm, transactionId: e.target.value })} placeholder="UTR / Ref Number" />
-                  </div>
-                ) : null}
-              </div>
-              {proofForm.paymentMode !== "cash" ? (
-                <FileUploadField label="Payment Screenshot" uid={profile.uid} folder="payment_proofs" fieldKey={`inst_${payingInst.inst.id}`} value={proofForm.screenshotUrl} onChange={(u) => setProofForm({ ...proofForm, screenshotUrl: u })} />
-              ) : null}
-              <div className="flex gap-2">
-                <Button type="submit" variant="emerald" disabled={submitting}>
-                  <Send className="h-4 w-4" /> Submit Proof
-                </Button>
-                <Button type="button" variant="outline" onClick={() => setPayingInst(null)}>Cancel</Button>
-              </div>
-            </form>
+            <SmartPaymentCheckout
+              uid={profile.uid}
+              amount={
+                calculateInstallmentLateFee(payingInst.inst, payingInst.plan.lateFeePolicy).totalPayable
+              }
+              noteRef={`${payingInst.plan.itemTitle} ${payingInst.inst.label}`}
+              itemTitle={`${payingInst.plan.itemTitle} — ${payingInst.inst.label}`}
+              purpose="installment"
+              billingPlanId={payingInst.plan.id}
+              installmentId={payingInst.inst.id}
+              paymentConfig={paymentConfig}
+              value={proofForm}
+              onChange={setProofForm}
+              submitting={submitting}
+              submitLabel="Submit 12-Digit UTR for Verification"
+              onSubmit={submitInstallmentProof}
+              onRazorpaySuccess={() => {
+                setPayingInst(null);
+                void loadWorkspace();
+              }}
+              onCancel={() => setPayingInst(null)}
+            />
           </CardContent>
         </Card>
       ) : null}

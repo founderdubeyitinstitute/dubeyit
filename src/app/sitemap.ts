@@ -18,6 +18,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/refer`, lastModified: now, changeFrequency: "monthly", priority: 0.8 },
     { url: `${base}/feedback`, lastModified: now, changeFrequency: "monthly", priority: 0.6 },
     { url: `${base}/portal`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${base}/privacy-policy`, lastModified: now, changeFrequency: "yearly", priority: 0.4 },
+    { url: `${base}/terms-and-conditions`, lastModified: now, changeFrequency: "yearly", priority: 0.4 },
+    { url: `${base}/refund-policy`, lastModified: now, changeFrequency: "yearly", priority: 0.4 },
+    { url: `${base}/service-delivery-policy`, lastModified: now, changeFrequency: "yearly", priority: 0.4 },
+    { url: `${base}/contact`, lastModified: now, changeFrequency: "monthly", priority: 0.7 },
   ];
 
   const courseRoutes: MetadataRoute.Sitemap = courses

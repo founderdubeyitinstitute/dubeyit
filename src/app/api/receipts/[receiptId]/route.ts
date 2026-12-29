@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateReceiptPdfBuffer } from "@/lib/pdf-generator";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
+import { getPaymentConfig } from "@/lib/payment-config";
 import type { BillingPlan, PaymentRecord } from "@/types";
 
 export const runtime = "nodejs";
@@ -37,13 +38,17 @@ export async function GET(
       );
     }
 
-    const planSnap = payment.billingPlanId
-      ? await db.collection("billing_plans").doc(payment.billingPlanId).get()
-      : null;
+    const [planSnap, paymentConfig] = await Promise.all([
+      payment.billingPlanId
+        ? db.collection("billing_plans").doc(payment.billingPlanId).get()
+        : Promise.resolve(null),
+      getPaymentConfig(),
+    ]);
 
     const buffer = await generateReceiptPdfBuffer(
       payment,
-      planSnap?.exists ? (planSnap.data() as BillingPlan) : null
+      planSnap?.exists ? (planSnap.data() as BillingPlan) : null,
+      paymentConfig
     );
 
     return new NextResponse(new Uint8Array(buffer), {

@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import { paymentProofInputSchema } from "@/lib/validators";
 import { calculateInstallmentLateFee } from "@/lib/billing-math";
+import { checkDuplicateUtr } from "@/lib/payment-config";
+import { finalizeVerifiedPayment } from "@/lib/finalize-payment";
 import { sendAdminAlertEmail, sendUserLifecycleEmail } from "@/lib/email";
-import { issueConfirmationPackAndVault } from "@/lib/confirmation-pack";
-import { generateReceiptNumber, sanitizeText, formatINR } from "@/lib/utils";
+import { sanitizeText, formatINR } from "@/lib/utils";
 import { BUSINESS } from "@/config/business";
-import type { AppUser, BillingPlan, PaymentProofSubmission, PaymentRecord } from "@/types";
+import type { AppUser, BillingPlan, PaymentProofSubmission } from "@/types";
 
 export async function GET(request: Request) {
   const { db, configured } = getFirebaseAdmin();
@@ -89,6 +90,30 @@ export async function POST(request: Request) {
     const docRef = db.collection("payment_proofs").doc();
     const totalAmount = verifiedBase + verifiedLate;
 
+    const normalizedUtr = sanitizeText(input.transactionId || "").trim();
+    if (
+      totalAmount > 0 &&
+      input.paymentMode !== "cash" &&
+      input.paymentMode !== "razorpay"
+    ) {
+      if (!/^\d{12}$/.test(normalizedUtr)) {
+        return NextResponse.json(
+          { error: "Please enter a valid 12-digit UTR / Transaction Reference Number." },
+          { status: 400 }
+        );
+      }
+      const dupCheck = await checkDuplicateUtr(normalizedUtr);
+      if (dupCheck.duplicate) {
+        return NextResponse.json(
+          {
+            error:
+              "This 12-digit UTR / Transaction Reference Number has already been submitted. Duplicate UTR reuse is blocked.",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const proof: PaymentProofSubmission = {
       id: docRef.id,
       uid: decoded.uid,
@@ -104,11 +129,13 @@ export async function POST(request: Request) {
       lateFeeAmount: verifiedLate,
       totalAmount,
       paymentMode: input.paymentMode,
-      transactionId: sanitizeText(input.transactionId || "") || undefined,
+      paymentApp: input.paymentApp,
+      transactionId: normalizedUtr || undefined,
       screenshotUrl: input.screenshotUrl?.trim() || undefined,
       paidAt: input.paidAt,
       remarks: sanitizeText(input.remarks || ""),
       status: "pending",
+      verificationStatus: "PENDING",
       createdAt: now,
     };
 
@@ -182,6 +209,7 @@ export async function PATCH(request: Request) {
       const reason = sanitizeText(body.rejectionReason || "Payment could not be verified. Please contact support or resubmit.");
       await proofRef.update({
         status: "rejected",
+        verificationStatus: "REJECTED",
         rejectionReason: reason,
         reviewedAt: now,
         reviewedBy: decoded.email || decoded.uid,
@@ -211,124 +239,38 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ ok: true, status: "rejected" });
     }
 
-    // APPROVE PAYMENT PROOF -> Issue sequential Receipt #, update billing_plan, create Confirmation Pack PDFs, upgrade user to active_confirmed!
-    const counterRef = db.collection("counters").doc("receipts");
-    const seq = await db.runTransaction(async (tx) => {
-      const cSnap = await tx.get(counterRef);
-      const next = (cSnap.exists ? (cSnap.data()?.value as number) || 0 : 0) + 1;
-      tx.set(counterRef, { value: next }, { merge: true });
-      return next;
-    });
-    const receiptNumber = generateReceiptNumber(seq);
-
-    const userRef = db.collection("users").doc(proof.uid);
-    const userSnap = await userRef.get();
-    const user = (userSnap.exists ? userSnap.data() : {
-      uid: proof.uid,
-      email: proof.userEmail,
-      displayName: proof.userName,
-      role: proof.userRole,
-      active: true,
-      createdAt: now,
-    }) as AppUser;
-
-    const isFirstConfirmation = user.onboardingStatus !== "active_confirmed";
-    let billingPlan: BillingPlan | null = null;
-    let totalFee = proof.totalAmount;
-    let balanceRemaining = 0;
-
-    if (proof.purpose === "installment" && proof.billingPlanId && proof.installmentId) {
-      const planRef = db.collection("billing_plans").doc(proof.billingPlanId);
-      const planSnap = await planRef.get();
-      if (planSnap.exists) {
-        const planData = planSnap.data() as BillingPlan;
-        const updatedInstallments = planData.installments.map((inst) =>
-          inst.id === proof.installmentId
-            ? {
-                ...inst,
-                status: "paid" as const,
-                paidAt: now,
-                receiptNumber,
-                lateFeeAmount: proof.lateFeeAmount,
-              }
-            : inst
-        );
-        const totalPaid = updatedInstallments
-          .filter((i) => i.status === "paid")
-          .reduce((s, i) => s + i.amount, 0);
-        totalFee = planData.finalAmount;
-        balanceRemaining = Math.max(0, planData.finalAmount - totalPaid);
-        billingPlan = { ...planData, installments: updatedInstallments, updatedAt: now };
-        await planRef.update({ installments: updatedInstallments, updatedAt: now });
-      }
-    }
-
-    const paymentRecord: PaymentRecord = {
-      id: receiptNumber,
-      receiptNumber,
-      uid: proof.uid,
+    // APPROVE PAYMENT PROOF via shared idempotent finalizer (updates ledger, generates pdf-lib receipt, vaults doc & emails via Gmail SMTP)
+    const result = await finalizeVerifiedPayment({
+      userId: proof.uid,
+      billingPlanId: proof.billingPlanId,
+      installmentId: proof.installmentId,
+      purpose: proof.purpose,
+      amount: proof.totalAmount,
+      baseAmount: proof.baseAmount,
+      lateFeeAmount: proof.lateFeeAmount,
+      paymentMethod: proof.paymentMode,
+      transactionRef: proof.transactionId,
+      itemTitle: proof.itemTitle,
       payerName: proof.userName,
       payerEmail: proof.userEmail,
       payerPhone: proof.userPhone,
-      purposeType:
-        proof.purpose === "booking_fee"
-          ? "booking_fee"
-          : user.role === "client"
-            ? "service_invoice"
-            : user.role === "hardware_buyer"
-              ? "store_order"
-              : "course_fee",
-      itemTitle: proof.itemTitle,
-      billingPlanId: proof.billingPlanId,
-      installmentId: proof.installmentId,
-      baseAmount: proof.baseAmount,
-      lateFeeAmount: proof.lateFeeAmount,
-      amount: proof.totalAmount,
-      totalFee,
-      balanceRemaining,
-      method: proof.paymentMode,
-      transactionRef: proof.transactionId,
-      status: "paid",
+      proofId: proofRef.id,
+      approvedBy: decoded.email || decoded.uid,
       notes: proof.remarks || `Verified by Admin (${decoded.email || decoded.uid})`,
-      createdAt: now,
-    };
-
-    await db.collection("payments").doc(receiptNumber).set(paymentRecord);
-    await proofRef.update({
-      status: "approved",
-      receiptNumber,
-      reviewedAt: now,
-      reviewedBy: decoded.email || decoded.uid,
-    });
-
-    if (proof.purpose === "booking_fee") {
-      await userRef.update({ bookingFeeStatus: "approved" });
-    } else {
-      await userRef.update({
-        onboardingStatus: "active_confirmed",
-        confirmedAt: isFirstConfirmation ? now : undefined,
-      });
-    }
-
-    // Generate & vault official PDFs + send Resend Email + WhatsApp
-    const packResult = await issueConfirmationPackAndVault({
-      user: {
-        ...user,
-        onboardingStatus:
-          proof.purpose === "booking_fee" ? user.onboardingStatus : "active_confirmed",
-      },
-      payment: paymentRecord,
-      billingPlan,
-      isFirstConfirmation: proof.purpose !== "booking_fee" && isFirstConfirmation,
     });
 
     return NextResponse.json({
       ok: true,
       status: "approved",
-      receiptNumber,
-      documentsCreated: packResult.documents.length,
-      whatsappUrl: packResult.whatsappUrl,
-      message: `Approved! Receipt ${receiptNumber} generated, confirmation pack sent & vaulted.`,
+      verificationStatus: "VERIFIED",
+      alreadyProcessed: result.alreadyProcessed,
+      receiptNumber: result.receiptNumber,
+      receiptUrl: result.receiptUrl,
+      documentsCreated: result.documentsCreated,
+      whatsappUrl: result.whatsappUrl,
+      message: result.alreadyProcessed
+        ? `Payment was already verified (Receipt ${result.receiptNumber}).`
+        : `Verified & Approved! Receipt ${result.receiptNumber} generated, emailed & vaulted.`,
     });
   } catch (err) {
     console.error("[Payment Proofs PATCH Error]", err);

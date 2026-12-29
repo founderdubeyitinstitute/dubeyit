@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import { getOnboardingSettings, isFounderAdminEmail, syncFounderAdminIfMatch } from "@/lib/auth-server";
+import { getPublicPaymentConfig } from "@/lib/payment-config";
 import type {
   AppUser,
   AttendanceLog,
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
       configured: false,
       user: null,
       settings: await getOnboardingSettings(),
+      paymentConfig: await getPublicPaymentConfig(),
       billingPlans: [],
       payments: [],
       paymentProofs: [],
@@ -45,6 +47,7 @@ export async function GET(request: Request) {
     const [
       userSnap,
       settings,
+      paymentConfig,
       plansSnap,
       paymentsSnap,
       proofsSnap,
@@ -54,6 +57,7 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       db.collection("users").doc(decoded.uid).get(),
       getOnboardingSettings(),
+      getPublicPaymentConfig(),
       db.collection("billing_plans").where("uid", "==", decoded.uid).get(),
       db.collection("payments").where("uid", "==", decoded.uid).get(),
       db.collection("payment_proofs").where("uid", "==", decoded.uid).get(),
@@ -106,6 +110,7 @@ export async function GET(request: Request) {
         onboardingStatus: isAdmin ? "active_confirmed" : userData.onboardingStatus || "registered_pending_approval",
       },
       settings,
+      paymentConfig,
       billingPlans,
       payments,
       paymentProofs,

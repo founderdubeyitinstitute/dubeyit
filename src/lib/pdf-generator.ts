@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { BUSINESS } from "@/config/business";
-import type { AppUser, BillingPlan, Course, PaymentRecord } from "@/types";
+import type { AppUser, BillingPlan, Course, PaymentConfig, PaymentRecord } from "@/types";
 
 export const COMPUTER_GENERATED_DISCLAIMER =
   "This is a computer-generated document and does not require any physical signature or stamp.";
@@ -340,7 +340,8 @@ async function createCursor(): Promise<PdfCursor> {
 
 export async function generateReceiptPdfBuffer(
   payment: PaymentRecord,
-  billingPlan?: BillingPlan | null
+  billingPlan?: BillingPlan | null,
+  paymentConfig?: PaymentConfig | null
 ): Promise<Buffer> {
   const c = await createCursor();
   const dateStr = new Date(payment.createdAt).toLocaleDateString("en-IN", {
@@ -350,10 +351,11 @@ export async function generateReceiptPdfBuffer(
   });
   const baseAmt = typeof payment.baseAmount === "number" ? payment.baseAmount : payment.amount;
   const lateAmt = typeof payment.lateFeeAmount === "number" ? payment.lateFeeAmount : 0;
+  const merchantLabel = paymentConfig?.merchantName || BUSINESS.parentBrand;
 
   c.drawHeader(
-    BUSINESS.parentBrand,
-    BUSINESS.registeredLine,
+    merchantLabel,
+    `${BUSINESS.registeredLine} | Part of ${BUSINESS.parentBrand}`,
     "NON-GST RECEIPT / INVOICE",
     [`Receipt: ${payment.receiptNumber}`, `Issued: ${dateStr}`]
   );
@@ -415,13 +417,34 @@ export async function generateReceiptPdfBuffer(
     );
   }
 
+  if (paymentConfig) {
+    const bankMeta: Array<[string, string]> = [
+      ["Merchant UPI ID", paymentConfig.merchantUpiId || "N/A"],
+      ["Bank Account Holder", paymentConfig.bankAccountHolder || merchantLabel],
+    ];
+    if (paymentConfig.bankName || paymentConfig.bankAccountNumber) {
+      bankMeta.push([
+        `Bank (${paymentConfig.bankAccountType || "Savings"})`,
+        `${paymentConfig.bankName || ""}${paymentConfig.bankBranch ? ` - ${paymentConfig.bankBranch}` : ""}`.trim(),
+      ]);
+      if (paymentConfig.bankAccountNumber) {
+        bankMeta.push([
+          "Account / IFSC",
+          `${paymentConfig.bankAccountNumber}${paymentConfig.bankIfsc ? ` | ${paymentConfig.bankIfsc}` : ""}`,
+        ]);
+      }
+    }
+    c.drawSectionTitle("Merchant Payment Details");
+    c.drawKeyValueGrid(bankMeta);
+  }
+
   if (payment.notes) {
     c.drawSectionTitle("Verification Notes");
     c.drawWrapped(payment.notes, 8.5, SLATE_600);
   }
 
   c.drawLegalFooter(
-    `Fees once paid are non-refundable unless cancelled by ${BUSINESS.parentBrand}. Proprietor: ${BUSINESS.founder}.`
+    `Fees once paid are non-refundable unless cancelled by ${merchantLabel}. Proprietor: ${BUSINESS.founder}.`
   );
 
   return Buffer.from(await c.doc.save());

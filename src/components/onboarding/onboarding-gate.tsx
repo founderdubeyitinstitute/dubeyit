@@ -18,6 +18,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { FileUploadField } from "@/components/onboarding/file-upload-field";
+import {
+  SmartPaymentCheckout,
+  type SmartPaymentFormValues,
+} from "@/components/shared/smart-payment-checkout";
 import { useToast } from "@/components/ui/toast";
 import { calculateInstallmentLateFee } from "@/lib/billing-math";
 import { SEEDED_COURSES } from "@/data/courses";
@@ -28,13 +32,14 @@ import type {
   BillingInstallment,
   BillingPlan,
   OnboardingSettings,
-  PaymentMode,
   PaymentProofSubmission,
+  PublicPaymentConfig,
 } from "@/types";
 
 interface OnboardingGateProps {
   user: AppUser;
   settings: OnboardingSettings;
+  paymentConfig?: PublicPaymentConfig | null;
   billingPlans: BillingPlan[];
   paymentProofs: PaymentProofSubmission[];
   onRefresh: () => void;
@@ -43,6 +48,7 @@ interface OnboardingGateProps {
 export function OnboardingGate({
   user,
   settings,
+  paymentConfig,
   billingPlans,
   paymentProofs,
   onRefresh,
@@ -74,13 +80,9 @@ export function OnboardingGate({
   const [requestingWaiver, setRequestingWaiver] = useState(false);
   const docsOptional = Boolean(user.kycDocsOptional);
   const waiverStatus = user.kycDocsWaiverStatus || "none";
-  const [bookingPay, setBookingPay] = useState<{
-    paymentMode: PaymentMode;
-    transactionId: string;
-    screenshotUrl: string;
-    remarks: string;
-  }>({
+  const [bookingPay, setBookingPay] = useState<SmartPaymentFormValues>({
     paymentMode: "upi",
+    paymentApp: "GPay",
     transactionId: "",
     screenshotUrl: "",
     remarks: "",
@@ -92,13 +94,9 @@ export function OnboardingGate({
     plan: BillingPlan;
     inst: BillingInstallment;
   } | null>(null);
-  const [instPay, setInstPay] = useState<{
-    paymentMode: PaymentMode;
-    transactionId: string;
-    screenshotUrl: string;
-    remarks: string;
-  }>({
+  const [instPay, setInstPay] = useState<SmartPaymentFormValues>({
     paymentMode: "upi",
+    paymentApp: "GPay",
     transactionId: "",
     screenshotUrl: "",
     remarks: "",
@@ -180,13 +178,12 @@ export function OnboardingGate({
       bookingFeeRequired > 0 &&
       bookingPay.paymentMode !== "cash" &&
       bookingPay.paymentMode !== "razorpay" &&
-      bookingPay.transactionId.trim().length < 4 &&
-      !bookingPay.screenshotUrl
+      !/^\d{12}$/.test(bookingPay.transactionId.trim())
     ) {
       toast({
-        title: "Payment proof required",
+        title: "Exact 12-digit UTR required",
         description:
-          "Enter Transaction ID/UTR or upload a payment screenshot (or select Cash if paying in person).",
+          "Please enter the exact 12-digit UTR / Transaction Reference Number (or select Cash if paying in person).",
         kind: "error",
       });
       return;
@@ -240,12 +237,11 @@ export function OnboardingGate({
     if (
       instPay.paymentMode !== "cash" &&
       instPay.paymentMode !== "razorpay" &&
-      instPay.transactionId.trim().length < 4 &&
-      !instPay.screenshotUrl
+      !/^\d{12}$/.test(instPay.transactionId.trim())
     ) {
       toast({
-        title: "Payment proof required",
-        description: "Provide Transaction ID/UTR or upload screenshot (or select Cash).",
+        title: "Exact 12-digit UTR required",
+        description: "Please enter the exact 12-digit UTR / Transaction Reference Number (or select Cash).",
         kind: "error",
       });
       return;
@@ -266,6 +262,7 @@ export function OnboardingGate({
           lateFeeAmount: calc.computedLateFee,
           totalAmount: calc.totalPayable,
           paymentMode: instPay.paymentMode,
+          paymentApp: instPay.paymentApp,
           transactionId: instPay.transactionId,
           screenshotUrl: instPay.screenshotUrl,
           paidAt: new Date().toISOString(),
@@ -279,7 +276,7 @@ export function OnboardingGate({
       }
       toast({ title: "Payment proof submitted!", description: data.message, kind: "success" });
       setActiveInstallment(null);
-      setInstPay({ paymentMode: "upi", transactionId: "", screenshotUrl: "", remarks: "" });
+      setInstPay({ paymentMode: "upi", paymentApp: "GPay", transactionId: "", screenshotUrl: "", remarks: "" });
       onRefresh();
     } catch {
       toast({ title: "Network error submitting payment proof", kind: "error" });
@@ -506,15 +503,15 @@ export function OnboardingGate({
           </CardContent>
         </Card>
 
-        {/* Inline Payment Proof Submission Form */}
+        {/* Smart UPI QR / Razorpay Payment Submission Form */}
         {activeInstallment ? (
           <Card className="border-indigo-300 shadow-lg">
             <CardHeader>
               <CardTitle>
-                Submit Payment Proof — {activeInstallment.inst.label}
+                Complete Payment — {activeInstallment.inst.label}
               </CardTitle>
               <CardDescription>
-                Total Payable:{" "}
+                Exact Payable:{" "}
                 <strong>
                   {formatINR(
                     calculateInstallmentLateFee(
@@ -526,76 +523,31 @@ export function OnboardingGate({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleInstallmentProofSubmit} className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <Label>Payment Mode *</Label>
-                    <select
-                      value={instPay.paymentMode}
-                      onChange={(e) =>
-                        setInstPay({ ...instPay, paymentMode: e.target.value as PaymentMode })
-                      }
-                      className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                    >
-                      <option value="upi">UPI (GPay / PhonePe / Paytm)</option>
-                      <option value="imps">IMPS Bank Transfer</option>
-                      <option value="neft">NEFT / RTGS Bank Transfer</option>
-                      <option value="cash">Cash (Pending Admin Approval)</option>
-                    </select>
-                  </div>
-                  {instPay.paymentMode !== "cash" ? (
-                    <div className="space-y-1">
-                      <Label>Transaction ID / UTR Number</Label>
-                      <Input
-                        placeholder="e.g., 436281920384"
-                        value={instPay.transactionId}
-                        onChange={(e) =>
-                          setInstPay({ ...instPay, transactionId: e.target.value })
-                        }
-                      />
-                    </div>
-                  ) : null}
-                </div>
-
-                {instPay.paymentMode !== "cash" ? (
-                  <FileUploadField
-                    label="Payment Screenshot (Required if no UTR entered)"
-                    uid={user.uid}
-                    folder="payment_proofs"
-                    fieldKey={`inst_${activeInstallment.inst.id}`}
-                    value={instPay.screenshotUrl}
-                    onChange={(url) => setInstPay({ ...instPay, screenshotUrl: url })}
-                  />
-                ) : (
-                  <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                    Cash selected — no screenshot or UTR needed. Admin will approve this entry after
-                    receiving your cash payment.
-                  </p>
-                )}
-
-                <div className="space-y-1">
-                  <Label>Remarks (Optional)</Label>
-                  <Input
-                    placeholder="Any note for Admin verification"
-                    value={instPay.remarks}
-                    onChange={(e) => setInstPay({ ...instPay, remarks: e.target.value })}
-                  />
-                </div>
-
-                <div className="flex gap-2">
-                  <Button type="submit" variant="emerald" disabled={submitting}>
-                    {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                    Submit for Verification
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setActiveInstallment(null)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
+              <SmartPaymentCheckout
+                uid={user.uid}
+                amount={
+                  calculateInstallmentLateFee(
+                    activeInstallment.inst,
+                    activeInstallment.plan.lateFeePolicy
+                  ).totalPayable
+                }
+                noteRef={`${activeInstallment.plan.itemTitle} ${activeInstallment.inst.label}`}
+                itemTitle={`${activeInstallment.plan.itemTitle} — ${activeInstallment.inst.label}`}
+                purpose="installment"
+                billingPlanId={activeInstallment.plan.id}
+                installmentId={activeInstallment.inst.id}
+                paymentConfig={paymentConfig}
+                value={instPay}
+                onChange={setInstPay}
+                submitting={submitting}
+                submitLabel="Submit 12-Digit UTR for Verification"
+                onSubmit={handleInstallmentProofSubmit}
+                onRazorpaySuccess={() => {
+                  setActiveInstallment(null);
+                  onRefresh();
+                }}
+                onCancel={() => setActiveInstallment(null)}
+              />
             </CardContent>
           </Card>
         ) : null}
@@ -871,87 +823,37 @@ export function OnboardingGate({
             )}
           </div>
 
-          {/* MANDATORY BOOKING FEE PAYMENT SECTION (Editable by Admin) */}
+          {/* MANDATORY BOOKING FEE PAYMENT SECTION (Dynamic QR / UPI / Bank / Razorpay) */}
           {bookingFeeRequired > 0 ? (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 space-y-4">
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-sm font-bold text-emerald-950 flex items-center gap-1.5">
-                    <IndianRupee className="h-4 w-4 text-emerald-700" />
-                    Seat / Onboarding Booking Fee Required Before Submission
-                  </h4>
-                  <p className="text-xs text-emerald-900/80 mt-0.5">
-                    Pay via UPI/Bank Transfer (attach UTR or screenshot) OR select <strong>Cash</strong> (Admin approves after receiving cash).
-                  </p>
-                </div>
+                <h4 className="text-sm font-bold text-emerald-950 flex items-center gap-1.5">
+                  <IndianRupee className="h-4 w-4 text-emerald-700" />
+                  Seat / Onboarding Booking Fee Required Before Submission
+                </h4>
                 <Badge variant="emerald" className="text-sm px-3 py-1">
                   {formatINR(bookingFeeRequired)}
                 </Badge>
               </div>
-
-              <div className="rounded-xl bg-white border border-emerald-200 p-3 text-xs flex flex-wrap justify-between gap-2">
-                <span>
-                  UPI: <strong className="font-mono text-emerald-700">{settings.bankDetails.upiId}</strong>
-                </span>
-                <span>
-                  Bank: <strong>{settings.bankDetails.bankName}</strong>{" "}
-                  {settings.bankDetails.accountNumber ? `(${settings.bankDetails.accountNumber} · ${settings.bankDetails.ifsc})` : ""}
-                </span>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Payment Mode *</Label>
-                  <select
-                    value={bookingPay.paymentMode}
-                    onChange={(e) =>
-                      setBookingPay({ ...bookingPay, paymentMode: e.target.value as PaymentMode })
-                    }
-                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                  >
-                    <option value="upi">UPI (GPay / PhonePe / Paytm)</option>
-                    <option value="imps">IMPS Transfer</option>
-                    <option value="neft">NEFT / RTGS Transfer</option>
-                    <option value="cash">Cash (Admin will approve after receipt)</option>
-                  </select>
-                </div>
-                {bookingPay.paymentMode !== "cash" ? (
-                  <div className="space-y-1">
-                    <Label>Transaction ID / UTR (or upload screenshot below)</Label>
-                    <Input
-                      placeholder="e.g., 436281920384"
-                      value={bookingPay.transactionId}
-                      onChange={(e) =>
-                        setBookingPay({ ...bookingPay, transactionId: e.target.value })
-                      }
-                    />
-                  </div>
-                ) : null}
-              </div>
-
-              {bookingPay.paymentMode !== "cash" ? (
-                <FileUploadField
-                  label="Booking Fee Payment Screenshot"
-                  uid={user.uid}
-                  folder="payment_proofs"
-                  fieldKey="booking_fee"
-                  value={bookingPay.screenshotUrl}
-                  onChange={(url) => setBookingPay({ ...bookingPay, screenshotUrl: url })}
-                />
-              ) : (
-                <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
-                  Cash selected — you can submit now. Admin will approve your booking fee after confirming cash receipt.
-                </p>
-              )}
-
-              <div className="space-y-1">
-                <Label>Payment Remarks (Optional)</Label>
-                <Input
-                  placeholder="Optional note (e.g. paid from father's UPI / handed cash at Thane office)"
-                  value={bookingPay.remarks}
-                  onChange={(e) => setBookingPay({ ...bookingPay, remarks: e.target.value })}
-                />
-              </div>
+              <SmartPaymentCheckout
+                uid={user.uid}
+                amount={bookingFeeRequired}
+                noteRef={`Booking-${user.uid.slice(0, 6)}`}
+                itemTitle={`Booking Fee (${role.replace("_", " ").toUpperCase()})`}
+                purpose="booking_fee"
+                paymentConfig={paymentConfig}
+                value={bookingPay}
+                onChange={setBookingPay}
+                hideSubmitButton
+                onRazorpaySuccess={() => {
+                  toast({
+                    title: "Booking fee verified!",
+                    description: "You can now submit your KYC form below.",
+                    kind: "success",
+                  });
+                  onRefresh();
+                }}
+              />
             </div>
           ) : null}
 

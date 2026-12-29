@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
-import { Loader2, CreditCard } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import QRCode from "qrcode";
+import { Loader2, CreditCard, QrCode, Smartphone, X, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { formatINR } from "@/lib/utils";
 import { trackEvent } from "@/lib/analytics";
 import { getStoredReferralCode } from "@/components/providers/referral-tracker";
+import type { PublicPaymentConfig } from "@/types";
 
 declare global {
   interface Window {
@@ -47,6 +50,13 @@ interface RazorpayPayButtonProps {
   onSuccess?: (receipt: { receiptNumber: string; paymentId: string; receiptUrl?: string }) => void;
 }
 
+/**
+ * Dynamic public checkout button driven strictly by Firestore `settings/paymentConfig`:
+ * - When `razorpayEnabled === true` AND keys are configured AND mode is `RAZORPAY`/`BOTH`,
+ *   opens Razorpay Checkout seamlessly.
+ * - When `UPI_DIRECT` is active (zero gateway fees), opens a sleek inline Direct Business UPI
+ *   Amount-Locked QR modal with mobile deep-link & link to Portal for UTR verification.
+ */
 export function RazorpayPayButton({
   label,
   purposeType,
@@ -68,8 +78,49 @@ export function RazorpayPayButton({
 }: RazorpayPayButtonProps) {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState<PublicPaymentConfig | null>(null);
+  const [upiModalOpen, setUpiModalOpen] = useState(false);
+  const [qrUrl, setQrUrl] = useState("");
+  const [copied, setCopied] = useState(false);
 
-  async function handleCheckout() {
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/payment-config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.config) setPaymentConfig(d.config);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const razorpayActive = Boolean(
+    paymentConfig?.razorpayEnabled &&
+      paymentConfig?.razorpayReady &&
+      Boolean(paymentConfig.razorpayKeyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) &&
+      (paymentConfig.activeMode === "RAZORPAY" || paymentConfig.activeMode === "BOTH")
+  );
+
+  const upiUri = paymentConfig?.merchantUpiId
+    ? `upi://pay?${new URLSearchParams({
+        pa: paymentConfig.merchantUpiId,
+        pn: paymentConfig.merchantName || "Dubey IT Solutions",
+        am: Number(amount || 0).toFixed(2),
+        cu: "INR",
+        tn: itemTitle.replace(/[^A-Za-z0-9 ._\-/]/g, "").slice(0, 80),
+      }).toString()}`
+    : "";
+
+  useEffect(() => {
+    if (!upiModalOpen || !upiUri) return;
+    QRCode.toDataURL(upiUri, { width: 240, margin: 2 })
+      .then((url) => setQrUrl(url))
+      .catch(() => {});
+  }, [upiModalOpen, upiUri]);
+
+  async function handleRazorpayCheckout() {
     setLoading(true);
     trackEvent("begin_checkout", {
       item_id: itemId,
@@ -107,25 +158,8 @@ export function RazorpayPayButton({
         return;
       }
 
-      // Clean demo preview mode when Razorpay keys aren't configured yet
       if (orderData.demoMode) {
-        trackEvent("purchase", {
-          item_id: itemId,
-          value: orderData.amount ?? amount,
-          currency: "INR",
-          referral_code: referralCode,
-          demo: true,
-        });
-        toast({
-          title: "Razorpay Sandbox Ready (Demo Mode)",
-          description: `Verified order ${orderData.orderId} for ${formatINR(orderData.amount ?? amount)}. Add RAZORPAY keys in .env.local for live payments.`,
-          kind: "success",
-        });
-        onSuccess?.({
-          receiptNumber: `DIT-${new Date().getFullYear()}-DEMO`,
-          paymentId: orderData.orderId,
-          receiptUrl: `/api/receipts/DIT-2026-0142`,
-        });
+        setUpiModalOpen(true);
         return;
       }
 
@@ -133,7 +167,7 @@ export function RazorpayPayButton({
       if (!loaded || !window.Razorpay) {
         toast({
           title: "Payment widget failed to load",
-          description: "Please check your internet connection and retry.",
+          description: "Please check your internet connection or use Direct UPI QR.",
           kind: "error",
         });
         return;
@@ -143,7 +177,7 @@ export function RazorpayPayButton({
         key: orderData.keyId,
         amount: orderData.amountPaise,
         currency: "INR",
-        name: "Dubey IT Group",
+        name: paymentConfig?.merchantName || "Dubey IT Group",
         description: itemTitle,
         order_id: orderData.orderId,
         prefill: {
@@ -218,16 +252,117 @@ export function RazorpayPayButton({
   }
 
   return (
-    <Button
-      type="button"
-      variant={variant}
-      size={size}
-      disabled={loading}
-      onClick={handleCheckout}
-      className={className}
-    >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-      {label}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant={variant}
+        size={size}
+        disabled={loading}
+        onClick={() => {
+          if (razorpayActive) {
+            void handleRazorpayCheckout();
+          } else {
+            setUpiModalOpen(true);
+          }
+        }}
+        className={className}
+      >
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : razorpayActive ? (
+          <CreditCard className="h-4 w-4" />
+        ) : (
+          <QrCode className="h-4 w-4" />
+        )}
+        {label}
+      </Button>
+
+      {upiModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+            <button
+              type="button"
+              onClick={() => setUpiModalOpen(false)}
+              className="absolute right-4 top-4 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Close payment modal"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">Direct Business UPI Checkout</h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {itemTitle} · Exact Amount: <strong className="text-emerald-700">{formatINR(amount)}</strong>
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-center space-y-3">
+              {qrUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={qrUrl}
+                  alt={`UPI QR for ${formatINR(amount)}`}
+                  className="mx-auto h-48 w-48 rounded-lg border border-white bg-white p-1 shadow-sm"
+                />
+              ) : paymentConfig?.customQrImageBase64 ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={paymentConfig.customQrImageBase64}
+                  alt="Merchant Business QR"
+                  className="mx-auto h-48 w-48 rounded-lg object-contain border border-white bg-white p-1 shadow-sm"
+                />
+              ) : null}
+
+              {upiUri ? (
+                <a
+                  href={upiUri}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  Pay Directly via GPay / PhonePe / Paytm
+                </a>
+              ) : null}
+
+              {paymentConfig?.merchantUpiId ? (
+                <div className="flex items-center justify-center gap-2 text-xs">
+                  <span className="font-mono font-bold text-slate-800">
+                    {paymentConfig.merchantUpiId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(paymentConfig.merchantUpiId);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold"
+                  >
+                    {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 space-y-1.5">
+              <p>
+                <strong>Already paid?</strong> Log in to the{" "}
+                <Link href="/portal" className="text-indigo-600 font-semibold underline">
+                  Dubey IT Portal
+                </Link>{" "}
+                to submit your <strong>12-digit UTR</strong> and receive your verified{" "}
+                <code className="font-mono">pdf-lib</code> Official Receipt by email.
+              </p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[10px] text-slate-500">
+                <Link href="/refund-policy" className="hover:underline">Refund Policy</Link>
+                <Link href="/terms-and-conditions" className="hover:underline">Terms</Link>
+                <Link href="/privacy-policy" className="hover:underline">Privacy</Link>
+                <Link href="/service-delivery-policy" className="hover:underline">Service Delivery</Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

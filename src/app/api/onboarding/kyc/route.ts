@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getFirebaseAdmin, verifyServerSession } from "@/lib/firebase/admin";
 import { getOnboardingSettings } from "@/lib/auth-server";
-import { paymentModeSchema } from "@/lib/validators";
+import { checkDuplicateUtr } from "@/lib/payment-config";
+import { paymentModeSchema, upiAppNameSchema } from "@/lib/validators";
 import { sendAdminAlertEmail } from "@/lib/email";
 import { sanitizeText } from "@/lib/utils";
 import type { AppUser, PaymentProofSubmission } from "@/types";
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
       kycData?: Record<string, unknown>;
       bookingPayment?: {
         paymentMode: string;
+        paymentApp?: string;
         transactionId?: string;
         screenshotUrl?: string;
         paidAt?: string;
@@ -99,17 +101,30 @@ export async function POST(request: Request) {
       }
 
       const mode = modeParsed.data;
-      const txnId = sanitizeText(bp.transactionId || "");
+      const appParsed = upiAppNameSchema.safeParse(bp.paymentApp);
+      const txnId = sanitizeText(bp.transactionId || "").trim();
       const screenshotUrl = (bp.screenshotUrl || "").trim();
 
-      if (mode !== "cash" && mode !== "razorpay" && txnId.length < 4 && screenshotUrl.length < 8) {
-        return NextResponse.json(
-          {
-            error:
-              "For online/UPI/bank booking fee payment, provide a Transaction ID/UTR or upload a payment screenshot (or choose Cash).",
-          },
-          { status: 400 }
-        );
+      if (mode !== "cash" && mode !== "razorpay") {
+        if (!/^\d{12}$/.test(txnId)) {
+          return NextResponse.json(
+            {
+              error:
+                "Please enter the exact 12-digit UTR / Transaction Reference Number for UPI/bank booking fee payments (or choose Cash).",
+            },
+            { status: 400 }
+          );
+        }
+        const dup = await checkDuplicateUtr(txnId);
+        if (dup.duplicate) {
+          return NextResponse.json(
+            {
+              error:
+                "This 12-digit UTR number has already been used. Duplicate UTR reuse is not allowed.",
+            },
+            { status: 409 }
+          );
+        }
       }
 
       const proofDocRef = db.collection("payment_proofs").doc();
@@ -128,11 +143,13 @@ export async function POST(request: Request) {
         lateFeeAmount: 0,
         totalAmount: feeRequired,
         paymentMode: mode,
+        paymentApp: appParsed.success ? appParsed.data : undefined,
         transactionId: txnId || undefined,
         screenshotUrl: screenshotUrl || undefined,
         paidAt: bp.paidAt || now,
         remarks: sanitizeText(bp.remarks || (mode === "cash" ? "Cash payment — pending Admin approval" : "")),
         status: "pending",
+        verificationStatus: "PENDING",
         createdAt: now,
       };
       await proofDocRef.set(proof);

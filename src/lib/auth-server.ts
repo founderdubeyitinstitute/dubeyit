@@ -1,5 +1,6 @@
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { DEFAULT_ONBOARDING_SETTINGS } from "@/lib/billing-math";
+import { getPaymentConfig } from "@/lib/payment-config";
 import type { OnboardingSettings, UserRole } from "@/types";
 
 export const FOUNDER_ADMIN_EMAIL = (
@@ -60,19 +61,37 @@ export async function syncFounderAdminIfMatch(params: {
 export async function getOnboardingSettings(): Promise<OnboardingSettings> {
   try {
     const { db, configured } = getFirebaseAdmin();
-    if (!configured || !db) return DEFAULT_ONBOARDING_SETTINGS;
+    const paymentConfig = await getPaymentConfig();
+    const dynamicBankDetails = {
+      accountName: paymentConfig.bankAccountHolder || paymentConfig.merchantName,
+      bankName: paymentConfig.bankName,
+      accountNumber: paymentConfig.bankAccountNumber,
+      ifsc: paymentConfig.bankIfsc,
+      upiId: paymentConfig.merchantUpiId,
+      branch: paymentConfig.bankBranch || "",
+    };
+
+    if (!configured || !db) {
+      return {
+        ...DEFAULT_ONBOARDING_SETTINGS,
+        bankDetails: dynamicBankDetails,
+      };
+    }
+
     const snap = await db.collection("site_content").doc("onboarding_settings").get();
-    if (!snap.exists) return DEFAULT_ONBOARDING_SETTINGS;
+    if (!snap.exists) {
+      return {
+        ...DEFAULT_ONBOARDING_SETTINGS,
+        bankDetails: dynamicBankDetails,
+      };
+    }
     const data = snap.data() as Partial<OnboardingSettings>;
     return {
       bookingFees: {
         ...DEFAULT_ONBOARDING_SETTINGS.bookingFees,
         ...(data.bookingFees || {}),
       },
-      bankDetails: {
-        ...DEFAULT_ONBOARDING_SETTINGS.bankDetails,
-        ...(data.bankDetails || {}),
-      },
+      bankDetails: dynamicBankDetails,
       defaultLateFeePolicy: {
         ...DEFAULT_ONBOARDING_SETTINGS.defaultLateFeePolicy,
         ...(data.defaultLateFeePolicy || {}),

@@ -25,12 +25,14 @@ import { SyllabusDownloadsPanel } from "@/components/admin/syllabus-downloads-pa
 import { SiteCmsManager } from "@/components/admin/site-cms-manager";
 import { ReferralManager } from "@/components/admin/referral-manager";
 import { OnboardingAdminPanel } from "@/components/admin/onboarding-admin-panel";
+import { PaymentSettingsPanel } from "@/components/admin/payment-settings-panel";
 import { SEEDED_COURSES } from "@/data/courses";
 import { cn } from "@/lib/utils";
 
 type AdminTab =
   | "onboarding"
   | "payments"
+  | "payment_settings"
   | "reminders"
   | "settings"
   | "billing"
@@ -81,8 +83,9 @@ export default function AdminDashboardPage() {
         {[
           { id: "onboarding" as AdminTab, label: "Onboarding Queue", icon: ClipboardCheck },
           { id: "payments" as AdminTab, label: "Payment Verification", icon: CreditCard },
+          { id: "payment_settings" as AdminTab, label: "Payment & Bank Settings", icon: Settings },
           { id: "reminders" as AdminTab, label: "Late Fees & Reminders", icon: Bell },
-          { id: "settings" as AdminTab, label: "Booking & Bank", icon: Settings },
+          { id: "settings" as AdminTab, label: "Booking Fees & Policy", icon: Sliders },
           { id: "billing" as AdminTab, label: "Billing Plans", icon: Sliders },
           { id: "referrals" as AdminTab, label: "Referrals", icon: Handshake },
           { id: "syllabus" as AdminTab, label: "Syllabus Leads", icon: FileDown },
@@ -111,6 +114,7 @@ export default function AdminDashboardPage() {
 
       {activeTab === "onboarding" ? <OnboardingAdminPanel key="queue" initialSection="queue" /> : null}
       {activeTab === "payments" ? <OnboardingAdminPanel key="payments" initialSection="payments" /> : null}
+      {activeTab === "payment_settings" ? <PaymentSettingsPanel /> : null}
       {activeTab === "reminders" ? <OnboardingAdminPanel key="reminders" initialSection="reminders" /> : null}
       {activeTab === "settings" ? <OnboardingAdminPanel key="settings" initialSection="settings" /> : null}
       {activeTab === "billing" ? <BillingPlanManager /> : null}

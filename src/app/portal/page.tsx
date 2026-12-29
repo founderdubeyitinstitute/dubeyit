@@ -19,6 +19,7 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { getRoleDashboardPath } from "@/lib/utils";
+import { BUSINESS, COMPLIANCE_LINKS } from "@/config/business";
 import type { UserRole } from "@/types";
 
 type SignupRole = Exclude<UserRole, "admin">;
@@ -282,6 +283,21 @@ function UnifiedPortalLoginContent() {
             </div>
           </div>
         </div>
+
+        <footer className="mt-10 border-t border-slate-800/80 pt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-400">
+          <p>© {new Date().getFullYear()} {BUSINESS.registeredLine}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            {COMPLIANCE_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="text-slate-300 hover:text-white underline underline-offset-2 transition-colors"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </div>
+        </footer>
       </div>
     </div>
   );

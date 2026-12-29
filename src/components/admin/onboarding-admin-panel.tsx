@@ -748,6 +748,7 @@ export function OnboardingAdminPanel({ initialSection = "queue" }: { initialSect
                     <p className="text-slate-700 font-medium">{p.itemTitle}</p>
                     <p className="text-slate-500">
                       Base {formatINR(p.baseAmount)} + Late {formatINR(p.lateFeeAmount)} = <strong className="text-emerald-700">{formatINR(p.totalAmount)}</strong>
+                      {p.paymentApp ? ` · App: ${p.paymentApp}` : ""}
                       {p.transactionId ? ` · UTR: ${p.transactionId}` : ""}
                       {p.receiptNumber ? ` · Receipt: ${p.receiptNumber}` : ""}
                     </p>
@@ -761,7 +762,7 @@ export function OnboardingAdminPanel({ initialSection = "queue" }: { initialSect
                     {p.status === "pending" ? (
                       <>
                         <Button size="sm" variant="emerald" disabled={busyId === p.id} onClick={() => void moderateProof(p, "approve")}>
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Issue PDFs
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Verify &amp; Approve Payment
                         </Button>
                         <Button size="sm" variant="outline" disabled={busyId === p.id} onClick={() => void moderateProof(p, "reject")}>
                           <XCircle className="h-3.5 w-3.5 text-rose-500" /> Reject

@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { MapPin, Mail, Phone, ShieldCheck, ExternalLink } from "lucide-react";
-import { BUSINESS, GROUP_PORTAL_LINKS } from "@/config/business";
+import { BUSINESS, COMPLIANCE_LINKS, GROUP_PORTAL_LINKS } from "@/config/business";
 
 interface GroupFooterProps {
   portalName: string;
@@ -115,7 +115,22 @@ export function GroupFooter({ portalName, currentPath, dark = false }: GroupFoot
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-800/80 pt-6 text-[11px] text-slate-500">
+        <div className="mt-10 border-t border-slate-800/80 pt-5 flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2 text-[11px]">
+          <span className="uppercase tracking-wider text-slate-500 font-semibold">
+            Legal &amp; Compliance:
+          </span>
+          {COMPLIANCE_LINKS.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className="text-slate-300 hover:text-white underline underline-offset-4 decoration-slate-600 hover:decoration-white transition-colors"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </div>
+
+        <div className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-800/60 pt-5 text-[11px] text-slate-500">
           <p>
             © {new Date().getFullYear()} {BUSINESS.parentBrand} ({BUSINESS.registeredLine}). All
             rights reserved.

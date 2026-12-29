@@ -22,7 +22,7 @@ import {
   Layers,
   BadgeCheck,
 } from "lucide-react";
-import { BUSINESS } from "@/config/business";
+import { BUSINESS, COMPLIANCE_LINKS } from "@/config/business";
 import { FeedbackShowcase } from "@/components/shared/feedback-showcase";
 import { cn } from "@/lib/utils";
 import type { ContactCMS, HomepageCMS } from "@/types";
@@ -672,21 +672,35 @@ export function GatewayClient({
 
       {/* Footer Strip */}
       <footer className="relative z-10 border-t border-slate-800/80 bg-navy-950/95 py-6">
-        <div className="container flex flex-col lg:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
-            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-mono">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Udyam MSME: {contact.udyam}
-            </span>
-            <span className="hidden sm:inline text-slate-700">|</span>
-            <span className="font-mono text-slate-300">Gumasta: {contact.gumasta}</span>
-            <span className="hidden sm:inline text-slate-700">|</span>
-            <span>Non-GST Registered Entity</span>
+        <div className="container space-y-4 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-b border-slate-800/70 pb-4">
+            {COMPLIANCE_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="text-slate-300 hover:text-white underline underline-offset-4 decoration-slate-600 hover:decoration-white transition-colors"
+              >
+                {link.label}
+              </Link>
+            ))}
           </div>
 
-          <div className="flex items-center gap-1.5 text-center">
-            <MapPin className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-            <span>{contact.cityShort}</span>
+          <div className="flex flex-col lg:flex-row items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-emerald-300 font-mono">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Udyam MSME: {contact.udyam}
+              </span>
+              <span className="hidden sm:inline text-slate-700">|</span>
+              <span className="font-mono text-slate-300">Gumasta: {contact.gumasta}</span>
+              <span className="hidden sm:inline text-slate-700">|</span>
+              <span>Non-GST Registered Entity</span>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-center">
+              <MapPin className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+              <span>{contact.cityShort}</span>
+            </div>
           </div>
         </div>
       </footer>

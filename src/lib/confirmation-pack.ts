@@ -6,6 +6,7 @@ import {
   generateWelcomeScopePdfBuffer,
 } from "@/lib/pdf-generator";
 import { getCoursesCMS } from "@/lib/site-content-server";
+import { getPaymentConfig } from "@/lib/payment-config";
 import { sendUserLifecycleEmail } from "@/lib/email";
 import { sendConfirmationPackWhatsApp } from "@/lib/whatsapp";
 import { buildWhatsAppLink } from "@/lib/auth-server";
@@ -54,7 +55,12 @@ export async function issueConfirmationPackAndVault(params: {
 
   // 1. Official Receipt / Non-GST Invoice PDF
   try {
-    const receiptBuf = await generateReceiptPdfBuffer(payment, billingPlan || null);
+    const paymentConfig = await getPaymentConfig();
+    const receiptBuf = await generateReceiptPdfBuffer(
+      payment,
+      billingPlan || null,
+      paymentConfig
+    );
     await persistDoc({
       id: `receipt_${payment.receiptNumber}`,
       title: `Payment Receipt — ${payment.receiptNumber} (${formatINR(payment.amount)})`,

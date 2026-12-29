@@ -223,6 +223,15 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Dynamic Platform Settings (e.g., settings/paymentConfig)
+    // Readable by authenticated users for checkout display; ONLY Admin writes
+    // -------------------------------------------------------------------------
+    match /settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
     // Site-Wide CMS Content (Publicly readable; Admin-only writable)
     // -------------------------------------------------------------------------
     match /site_content/{sectionId} {

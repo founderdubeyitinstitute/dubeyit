@@ -17,6 +17,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/shared/brand-logo";
+import { BUSINESS, COMPLIANCE_LINKS } from "@/config/business";
 import type { UserRole } from "@/types";
 
 const ROLE_META: Record<UserRole, { label: string; icon: typeof GraduationCap; badge: "default" | "emerald" | "blue" | "amber" }> = {
@@ -113,6 +114,25 @@ export function PortalShell({
 
         {children}
       </main>
+
+      <footer className="border-t border-slate-200 bg-white py-5 mt-8">
+        <div className="container flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500">
+          <p>
+            © {new Date().getFullYear()} {BUSINESS.registeredLine} · Udyam: {BUSINESS.registrations.udyam}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+            {COMPLIANCE_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="text-slate-600 hover:text-indigo-600 underline underline-offset-2 transition-colors"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

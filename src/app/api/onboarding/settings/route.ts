@@ -41,6 +41,24 @@ export async function PUT(request: Request) {
         { merge: true }
       );
 
+    // Keep canonical settings/paymentConfig bank/UPI fields synchronized
+    await db
+      .collection("settings")
+      .doc("paymentConfig")
+      .set(
+        {
+          merchantUpiId: parsed.data.bankDetails.upiId,
+          bankAccountHolder: parsed.data.bankDetails.accountName,
+          bankName: parsed.data.bankDetails.bankName,
+          bankAccountNumber: parsed.data.bankDetails.accountNumber,
+          bankIfsc: parsed.data.bankDetails.ifsc,
+          bankBranch: parsed.data.bankDetails.branch || "",
+          updatedAt: new Date().toISOString(),
+          updatedBy: decoded.email || decoded.uid,
+        },
+        { merge: true }
+      );
+
     return NextResponse.json({
       ok: true,
       settings: parsed.data,
