@@ -22,6 +22,7 @@ import {
   SmartPaymentCheckout,
   type SmartPaymentFormValues,
 } from "@/components/shared/smart-payment-checkout";
+import { CashfreeReturnHandler } from "@/components/shared/cashfree-return-handler";
 import { useToast } from "@/components/ui/toast";
 import { calculateInstallmentLateFee } from "@/lib/billing-math";
 import { SEEDED_COURSES } from "@/data/courses";
@@ -178,6 +179,7 @@ export function OnboardingGate({
       bookingFeeRequired > 0 &&
       bookingPay.paymentMode !== "cash" &&
       bookingPay.paymentMode !== "razorpay" &&
+      bookingPay.paymentMode !== "cashfree" &&
       !/^\d{12}$/.test(bookingPay.transactionId.trim())
     ) {
       toast({
@@ -237,6 +239,7 @@ export function OnboardingGate({
     if (
       instPay.paymentMode !== "cash" &&
       instPay.paymentMode !== "razorpay" &&
+      instPay.paymentMode !== "cashfree" &&
       !/^\d{12}$/.test(instPay.transactionId.trim())
     ) {
       toast({
@@ -390,6 +393,7 @@ export function OnboardingGate({
   if (status === "payment_plan_assigned" || status === "payment_submitted") {
     return (
       <div className="space-y-6">
+        <CashfreeReturnHandler onVerified={onRefresh} />
         <Card className="border-emerald-200 bg-emerald-50/40">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -557,7 +561,9 @@ export function OnboardingGate({
 
   // Stage 2: Detailed Role-Specific KYC Form + Mandatory Booking Fee Payment
   return (
-    <Card className="border-indigo-200">
+    <div className="space-y-4">
+      <CashfreeReturnHandler onVerified={onRefresh} />
+      <Card className="border-indigo-200">
       <CardHeader>
         <Badge variant="default" className="w-fit mb-2">
           Step 2 of 4 · Complete Onboarding &amp; KYC
@@ -881,5 +887,6 @@ export function OnboardingGate({
         </form>
       </CardContent>
     </Card>
+    </div>
   );
 }

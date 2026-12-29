@@ -17,6 +17,7 @@ import {
   SmartPaymentCheckout,
   type SmartPaymentFormValues,
 } from "@/components/shared/smart-payment-checkout";
+import { CashfreeReturnHandler } from "@/components/shared/cashfree-return-handler";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -118,6 +119,7 @@ export default function StudentDashboardPage() {
     if (
       proofForm.paymentMode !== "cash" &&
       proofForm.paymentMode !== "razorpay" &&
+      proofForm.paymentMode !== "cashfree" &&
       !/^\d{12}$/.test(proofForm.transactionId.trim())
     ) {
       toast({
@@ -211,6 +213,7 @@ export default function StudentDashboardPage() {
       title={`Welcome back, ${profile.displayName}`}
       subtitle="Live cohort attendance, Admin-approved fee schedule, payment proofs & lifetime document vault"
     >
+      <CashfreeReturnHandler onVerified={() => void loadWorkspace()} />
       {/* Real KPI Row — zero fabricated numbers */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>

@@ -9,11 +9,23 @@ export type OnboardingStatus =
   | "active_confirmed"
   | "rejected";
 
-export type PaymentMode = "upi" | "imps" | "neft" | "cash" | "razorpay";
+export type PaymentMode = "upi" | "imps" | "neft" | "cash" | "razorpay" | "cashfree";
 
-export type ActivePaymentMode = "UPI_DIRECT" | "RAZORPAY" | "BOTH";
+export type ActivePaymentMode =
+  | "UPI_DIRECT"
+  | "CASHFREE"
+  | "RAZORPAY"
+  | "UPI_AND_CASHFREE"
+  | "BOTH";
 export type BankAccountType = "Savings" | "Current";
-export type UpiAppName = "GPay" | "PhonePe" | "Paytm" | "Bank Transfer" | "Cash" | "Razorpay";
+export type UpiAppName =
+  | "GPay"
+  | "PhonePe"
+  | "Paytm"
+  | "Bank Transfer"
+  | "Cash"
+  | "Razorpay"
+  | "Cashfree";
 
 export interface PaymentConfig {
   activeMode: ActivePaymentMode;
@@ -27,6 +39,7 @@ export interface PaymentConfig {
   bankAccountType: BankAccountType;
   bankBranch?: string;
   razorpayEnabled: boolean;
+  cashfreeEnabled: boolean;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -36,6 +49,9 @@ export interface PublicPaymentConfig extends PaymentConfig {
   razorpayPublicKeyConfigured: boolean;
   razorpayReady: boolean;
   razorpayKeyId?: string;
+  cashfreeAvailable: boolean;
+  cashfreeMode: "sandbox" | "production";
+  cashfreeReady: boolean;
 }
 
 export interface LateFeePolicy {
@@ -458,10 +474,13 @@ export interface PaymentRecord {
   amount: number; // INR
   totalFee: number;
   balanceRemaining: number;
-  method: "razorpay" | "upi_manual" | "upi" | "imps" | "neft" | "cash" | "bank_transfer";
+  method: "razorpay" | "cashfree" | "upi_manual" | "upi" | "imps" | "neft" | "cash" | "bank_transfer";
   transactionRef?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
+  cashfreeOrderId?: string;
+  cashfreePaymentId?: string;
+  bankReference?: string;
   status: "paid" | "refunded" | "failed";
   notes?: string;
   createdAt: string;

@@ -9,6 +9,12 @@ import { useToast } from "@/components/ui/toast";
 import { formatINR } from "@/lib/utils";
 import { trackEvent } from "@/lib/analytics";
 import { getStoredReferralCode } from "@/components/providers/referral-tracker";
+import {
+  isCashfreeModeAllowed,
+  isRazorpayModeAllowed,
+  loadCashfreeScript,
+  verifyCashfreeOrder,
+} from "@/lib/cashfree-client";
 import type { PublicPaymentConfig } from "@/types";
 
 declare global {
@@ -96,12 +102,9 @@ export function RazorpayPayButton({
     };
   }, []);
 
-  const razorpayActive = Boolean(
-    paymentConfig?.razorpayEnabled &&
-      paymentConfig?.razorpayReady &&
-      Boolean(paymentConfig.razorpayKeyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) &&
-      (paymentConfig.activeMode === "RAZORPAY" || paymentConfig.activeMode === "BOTH")
-  );
+  const cashfreeActive = isCashfreeModeAllowed(paymentConfig);
+  const razorpayActive = isRazorpayModeAllowed(paymentConfig);
+  const [verifyingCf, setVerifyingCf] = useState(false);
 
   const upiUri = paymentConfig?.merchantUpiId
     ? `upi://pay?${new URLSearchParams({
@@ -251,15 +254,146 @@ export function RazorpayPayButton({
     }
   }
 
+  async function handleCashfreeCheckout() {
+    setLoading(true);
+    trackEvent("begin_checkout", {
+      item_id: itemId,
+      item_name: itemTitle,
+      value: amount,
+      currency: "INR",
+    });
+    const referralCode = getStoredReferralCode();
+    try {
+      const returnPath =
+        typeof window !== "undefined" ? window.location.pathname : "/portal";
+
+      const orderRes = await fetch("/api/payments/cashfree/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          purpose: billingPlanId && installmentId ? "installment" : "catalog_order",
+          purposeType,
+          itemId,
+          itemTitle,
+          billingPlanId,
+          installmentId,
+          cartItems,
+          returnPath,
+        }),
+      });
+      const orderData = await orderRes.json();
+
+      if (orderRes.status === 401) {
+        toast({
+          title: "Sign in required for instant checkout",
+          description: "Sign in to your Dubey IT Portal to pay online, or use Direct UPI QR below.",
+          kind: "info",
+        });
+        setUpiModalOpen(true);
+        return;
+      }
+
+      if (!orderRes.ok || !orderData.paymentSessionId || !orderData.orderId) {
+        toast({
+          title: "Could not start Cashfree checkout",
+          description: orderData.error || "Please try Direct UPI QR below.",
+          kind: "error",
+        });
+        return;
+      }
+
+      const loaded = await loadCashfreeScript();
+      if (!loaded || !window.Cashfree) {
+        toast({
+          title: "Payment widget failed to load",
+          description: "Please check your internet connection or use Direct UPI QR.",
+          kind: "error",
+        });
+        return;
+      }
+
+      const cashfree = window.Cashfree({
+        mode: orderData.mode === "production" ? "production" : "sandbox",
+      });
+
+      const result = await cashfree.checkout({
+        paymentSessionId: orderData.paymentSessionId,
+        redirectTarget: "_modal",
+      });
+
+      if (result.error) {
+        toast({
+          title: "Checkout closed or failed",
+          description: result.error.message || "Payment was not completed.",
+          kind: "error",
+        });
+        return;
+      }
+
+      if (result.paymentDetails || !result.redirect) {
+        setVerifyingCf(true);
+        try {
+          const verifyData = await verifyCashfreeOrder(orderData.orderId);
+          if (!verifyData.ok) {
+            toast({
+              title: "Verification failed",
+              description: verifyData.error || "Contact support with your Order ID.",
+              kind: "error",
+            });
+            return;
+          }
+          if (verifyData.status === "PAID" && verifyData.receiptNumber) {
+            trackEvent("purchase", {
+              item_id: itemId,
+              transaction_id: verifyData.transactionRef || orderData.orderId,
+              value: orderData.amount ?? amount,
+              currency: "INR",
+              referral_code: referralCode,
+            });
+            toast({
+              title: "Payment verified!",
+              description: `Receipt ${verifyData.receiptNumber} emailed & ready to download.`,
+              kind: "success",
+            });
+            onSuccess?.({
+              receiptNumber: verifyData.receiptNumber,
+              paymentId: verifyData.transactionRef || orderData.orderId,
+              receiptUrl: verifyData.receiptUrl,
+            });
+          } else {
+            toast({
+              title: "Payment pending confirmation",
+              description: "We will automatically issue your receipt once confirmed.",
+              kind: "info",
+            });
+          }
+        } finally {
+          setVerifyingCf(false);
+        }
+      }
+    } catch {
+      toast({
+        title: "Checkout error",
+        description: "Unable to connect to payment server.",
+        kind: "error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <>
       <Button
         type="button"
         variant={variant}
         size={size}
-        disabled={loading}
+        disabled={loading || verifyingCf}
         onClick={() => {
-          if (razorpayActive) {
+          if (cashfreeActive) {
+            void handleCashfreeCheckout();
+          } else if (razorpayActive) {
             void handleRazorpayCheckout();
           } else {
             setUpiModalOpen(true);
@@ -267,14 +401,18 @@ export function RazorpayPayButton({
         }}
         className={className}
       >
-        {loading ? (
+        {loading || verifyingCf ? (
           <Loader2 className="h-4 w-4 animate-spin" />
-        ) : razorpayActive ? (
+        ) : cashfreeActive || razorpayActive ? (
           <CreditCard className="h-4 w-4" />
         ) : (
           <QrCode className="h-4 w-4" />
         )}
-        {label}
+        {verifyingCf
+          ? "Verifying Payment..."
+          : cashfreeActive
+            ? "Pay Online Instantly (UPI / Cards / NetBanking)"
+            : label}
       </Button>
 
       {upiModalOpen ? (

@@ -36,6 +36,10 @@ export interface FinalizeVerifiedPaymentParams {
   gatewayMeta?: {
     razorpayOrderId?: string;
     razorpayPaymentId?: string;
+    cashfreeOrderId?: string;
+    cashfreePaymentId?: string;
+    bankReference?: string;
+    paymentGroup?: string;
     rawEvent?: string;
   };
 }
@@ -54,8 +58,10 @@ export interface FinalizeVerifiedPaymentResult {
  * 1. Admin Direct UPI / Bank / Cash Verification (`PATCH /api/payment-proofs`)
  * 2. Razorpay Checkout Signature Verification (`POST /api/payments/razorpay/verify`)
  * 3. Razorpay Webhook `payment.captured` (`POST /api/payments/razorpay/webhook`)
+ * 4. Cashfree PG Order Verification (`POST /api/payments/cashfree/verify`)
+ * 5. Cashfree PG Webhook `PAYMENT_SUCCESS_WEBHOOK` (`POST /api/payments/cashfree/webhook`)
  *
- * Guarantees BOTH Direct UPI and Razorpay identically:
+ * Guarantees Direct UPI, Cashfree & Razorpay identically:
  * - Prevent duplicate processing / duplicate emails / duplicate receipts
  * - Atomically update Firestore ledger, installment status & balance remaining
  * - Generate `pdf-lib` Official Receipt PDF & save to Lifetime Document Vault
@@ -106,6 +112,96 @@ export async function finalizeVerifiedPayment(
           documentsCreated: 0,
           whatsappUrl: "",
         };
+      }
+    }
+  }
+
+  // 1b. Strict idempotency check for Cashfree orders/payments (prevents double-fire from /verify + /webhook)
+  const cfOrderId = params.gatewayMeta?.cashfreeOrderId?.trim();
+  const cfPaymentId = params.gatewayMeta?.cashfreePaymentId?.trim();
+  const cfLockKey = cfOrderId ? `cf_order_${cfOrderId}` : cfPaymentId ? `cf_${cfPaymentId}` : "";
+  if (configured && db && cfLockKey) {
+    if (cfOrderId) {
+      const existingByOrder = await db
+        .collection("payments")
+        .where("cashfreeOrderId", "==", cfOrderId)
+        .limit(1)
+        .get();
+      if (!existingByOrder.empty) {
+        const existing = existingByOrder.docs[0].data() as PaymentRecord;
+        return {
+          alreadyProcessed: true,
+          receiptNumber: existing.receiptNumber,
+          receiptUrl: `/api/receipts/${existing.receiptNumber}`,
+          payment: existing,
+          documentsCreated: 0,
+          whatsappUrl: "",
+        };
+      }
+    }
+    if (cfPaymentId) {
+      const existingByPay = await db
+        .collection("payments")
+        .where("cashfreePaymentId", "==", cfPaymentId)
+        .limit(1)
+        .get();
+      if (!existingByPay.empty) {
+        const existing = existingByPay.docs[0].data() as PaymentRecord;
+        return {
+          alreadyProcessed: true,
+          receiptNumber: existing.receiptNumber,
+          receiptUrl: `/api/receipts/${existing.receiptNumber}`,
+          payment: existing,
+          documentsCreated: 0,
+          whatsappUrl: "",
+        };
+      }
+    }
+
+    const cfLockRef = db.collection("payment_idempotency").doc(cfLockKey);
+    const existingCfLock = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(cfLockRef);
+      if (snap.exists) {
+        return snap.data() as { receiptNumber?: string; status?: string };
+      }
+      tx.set(cfLockRef, { status: "processing", startedAt: now });
+      return null;
+    });
+
+    if (existingCfLock?.receiptNumber) {
+      const pSnap = await db.collection("payments").doc(existingCfLock.receiptNumber).get();
+      if (pSnap.exists) {
+        const existing = pSnap.data() as PaymentRecord;
+        return {
+          alreadyProcessed: true,
+          receiptNumber: existing.receiptNumber,
+          receiptUrl: `/api/receipts/${existing.receiptNumber}`,
+          payment: existing,
+          documentsCreated: 0,
+          whatsappUrl: "",
+        };
+      }
+    } else if (existingCfLock?.status === "processing") {
+      // Another concurrent call (/verify or /webhook) is already finalizing this order.
+      // Briefly re-check before failing so it can return the finalized receipt idempotently.
+      await new Promise((r) => setTimeout(r, 1200));
+      const recheckLock = await cfLockRef.get();
+      const recheckData = recheckLock.exists
+        ? (recheckLock.data() as { receiptNumber?: string })
+        : null;
+      if (recheckData?.receiptNumber) {
+        const pSnap = await db.collection("payments").doc(recheckData.receiptNumber).get();
+        if (pSnap.exists) {
+          const existing = pSnap.data() as PaymentRecord;
+          return {
+            alreadyProcessed: true,
+            receiptNumber: existing.receiptNumber,
+            receiptUrl: `/api/receipts/${existing.receiptNumber}`,
+            payment: existing,
+            documentsCreated: 0,
+            whatsappUrl: "",
+          };
+        }
       }
     }
   }
@@ -221,7 +317,7 @@ export async function finalizeVerifiedPayment(
           : "course_fee");
 
   const paymentRecord: PaymentRecord = {
-    id: rzpPaymentId || receiptNumber,
+    id: cfPaymentId || rzpPaymentId || receiptNumber,
     receiptNumber,
     uid: effectiveUser.uid,
     payerName: sanitizeText(params.payerName || effectiveUser.displayName),
@@ -238,17 +334,27 @@ export async function finalizeVerifiedPayment(
     totalFee,
     balanceRemaining,
     method: params.paymentMethod,
-    transactionRef: params.transactionRef || rzpPaymentId || undefined,
+    transactionRef:
+      params.transactionRef ||
+      params.gatewayMeta?.bankReference ||
+      cfPaymentId ||
+      rzpPaymentId ||
+      undefined,
     razorpayOrderId: params.gatewayMeta?.razorpayOrderId || undefined,
     razorpayPaymentId: rzpPaymentId || undefined,
+    cashfreeOrderId: cfOrderId || undefined,
+    cashfreePaymentId: cfPaymentId || undefined,
+    bankReference: params.gatewayMeta?.bankReference || undefined,
     status: "paid",
     notes:
       params.notes ||
       (params.approvedBy
         ? `Verified by Admin (${params.approvedBy})`
-        : rzpPaymentId
-          ? `Auto-verified via Razorpay (${rzpPaymentId})`
-          : "Verified"),
+        : cfPaymentId || cfOrderId
+          ? `Auto-verified via Cashfree (${cfPaymentId || cfOrderId}${params.gatewayMeta?.paymentGroup ? ` · ${params.gatewayMeta.paymentGroup}` : ""})`
+          : rzpPaymentId
+            ? `Auto-verified via Razorpay (${rzpPaymentId})`
+            : "Verified"),
     createdAt: now,
   };
 
@@ -258,6 +364,14 @@ export async function finalizeVerifiedPayment(
 
     if (rzpPaymentId) {
       await db.collection("payment_idempotency").doc(`rzp_${rzpPaymentId}`).set({
+        status: "completed",
+        receiptNumber,
+        completedAt: now,
+      });
+    }
+
+    if (cfLockKey) {
+      await db.collection("payment_idempotency").doc(cfLockKey).set({
         status: "completed",
         receiptNumber,
         completedAt: now,

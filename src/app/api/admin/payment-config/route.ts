@@ -8,6 +8,7 @@ import {
 } from "@/lib/payment-config";
 import { paymentConfigSchema } from "@/lib/validators";
 import { isRazorpayConfigured, isRazorpayFrontendReady } from "@/lib/razorpay";
+import { getCashfreeMode, isCashfreeConfigured } from "@/lib/cashfree";
 import type { PaymentConfig } from "@/types";
 
 export const runtime = "nodejs";
@@ -26,6 +27,8 @@ export async function GET() {
       envStatus: {
         razorpayServerConfigured: isRazorpayConfigured(),
         razorpayFrontendReady: isRazorpayFrontendReady(),
+        cashfreeAvailable: isCashfreeConfigured(),
+        cashfreeMode: getCashfreeMode(),
       },
     });
   } catch (err) {
@@ -35,6 +38,8 @@ export async function GET() {
       envStatus: {
         razorpayServerConfigured: isRazorpayConfigured(),
         razorpayFrontendReady: isRazorpayFrontendReady(),
+        cashfreeAvailable: isCashfreeConfigured(),
+        cashfreeMode: getCashfreeMode(),
       },
     });
   }
@@ -70,13 +75,16 @@ export async function PUT(request: Request) {
     }
 
     const serverRazorpayOk = isRazorpayConfigured();
+    const serverCashfreeOk = isCashfreeConfigured();
     const safeRazorpayEnabled = serverRazorpayOk ? parsed.data.razorpayEnabled : false;
+    const safeCashfreeEnabled = serverCashfreeOk ? parsed.data.cashfreeEnabled : false;
     const now = new Date().toISOString();
 
     const updatedConfig: PaymentConfig = {
       ...parsed.data,
       customQrImageBase64: parsed.data.customQrImageBase64 || "",
       razorpayEnabled: safeRazorpayEnabled,
+      cashfreeEnabled: safeCashfreeEnabled,
       updatedAt: now,
       updatedBy: decoded.email || decoded.uid,
     };
@@ -105,12 +113,20 @@ export async function PUT(request: Request) {
 
     const saved = await getPaymentConfig();
 
+    const lockedWarnings: string[] = [];
+    if (parsed.data.cashfreeEnabled && !serverCashfreeOk) {
+      lockedWarnings.push("Cashfree stayed disabled because CASHFREE_CLIENT_ID / CASHFREE_CLIENT_SECRET env vars are not set yet.");
+    }
+    if (parsed.data.razorpayEnabled && !serverRazorpayOk) {
+      lockedWarnings.push("Razorpay stayed disabled because RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET env vars are not set yet.");
+    }
+
     return NextResponse.json({
       ok: true,
       config: toPublicPaymentConfig(saved),
       message:
-        parsed.data.razorpayEnabled && !serverRazorpayOk
-          ? "Saved! Razorpay toggle stayed disabled because RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET env vars are not set yet."
+        lockedWarnings.length > 0
+          ? `Saved! ${lockedWarnings.join(" ")}`
           : "Payment & bank settings saved to settings/paymentConfig.",
     });
   } catch (err) {

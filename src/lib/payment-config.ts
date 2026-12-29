@@ -5,7 +5,8 @@ import {
   isRazorpayConfigured,
   isRazorpayFrontendReady,
 } from "@/lib/razorpay";
-import type { OnboardingSettings, PaymentConfig, PublicPaymentConfig } from "@/types";
+import { getCashfreeMode, isCashfreeConfigured } from "@/lib/cashfree";
+import type { ActivePaymentMode, OnboardingSettings, PaymentConfig, PublicPaymentConfig } from "@/types";
 
 export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
   activeMode: "UPI_DIRECT",
@@ -19,7 +20,16 @@ export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
   bankAccountType: "Savings",
   bankBranch: "Thane West",
   razorpayEnabled: false,
+  cashfreeEnabled: false,
 };
+
+const VALID_ACTIVE_MODES: ActivePaymentMode[] = [
+  "UPI_DIRECT",
+  "CASHFREE",
+  "RAZORPAY",
+  "UPI_AND_CASHFREE",
+  "BOTH",
+];
 
 /**
  * Standard NPCI UPI deep-link intent URI builder for amount-locked QR codes
@@ -47,6 +57,9 @@ export function toPublicPaymentConfig(config: PaymentConfig): PublicPaymentConfi
   const publicKey = getPublicRazorpayKeyId();
   const publicOk = Boolean(publicKey);
   const razorpayReady = Boolean(config.razorpayEnabled && serverOk && publicOk);
+  const cashfreeAvailable = isCashfreeConfigured();
+  const cashfreeMode = getCashfreeMode();
+  const cashfreeReady = Boolean(config.cashfreeEnabled && cashfreeAvailable);
 
   return {
     ...config,
@@ -55,6 +68,10 @@ export function toPublicPaymentConfig(config: PaymentConfig): PublicPaymentConfi
     razorpayPublicKeyConfigured: publicOk,
     razorpayReady,
     razorpayKeyId: razorpayReady && publicKey ? publicKey : undefined,
+    cashfreeEnabled: Boolean(config.cashfreeEnabled && cashfreeAvailable),
+    cashfreeAvailable,
+    cashfreeMode,
+    cashfreeReady,
   };
 }
 
@@ -75,11 +92,12 @@ export async function getPaymentConfig(): Promise<PaymentConfig> {
         ...DEFAULT_PAYMENT_CONFIG,
         ...data,
         activeMode:
-          data.activeMode === "RAZORPAY" || data.activeMode === "BOTH"
+          data.activeMode && VALID_ACTIVE_MODES.includes(data.activeMode)
             ? data.activeMode
             : "UPI_DIRECT",
         bankAccountType: data.bankAccountType === "Current" ? "Current" : "Savings",
         razorpayEnabled: Boolean(data.razorpayEnabled),
+        cashfreeEnabled: Boolean(data.cashfreeEnabled),
       };
     }
 

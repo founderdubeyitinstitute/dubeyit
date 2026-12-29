@@ -9,6 +9,7 @@ import {
   SmartPaymentCheckout,
   type SmartPaymentFormValues,
 } from "@/components/shared/smart-payment-checkout";
+import { CashfreeReturnHandler } from "@/components/shared/cashfree-return-handler";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,7 @@ export default function ClientDashboardPage() {
     if (
       proofForm.paymentMode !== "cash" &&
       proofForm.paymentMode !== "razorpay" &&
+      proofForm.paymentMode !== "cashfree" &&
       !/^\d{12}$/.test(proofForm.transactionId.trim())
     ) {
       toast({
@@ -177,6 +179,7 @@ export default function ClientDashboardPage() {
       subtitle={`${profile.displayName} · Verified milestones, payment proofs, Non-GST invoices & My Documents vault`}
     >
       <div className="space-y-6">
+        <CashfreeReturnHandler onVerified={() => void loadWorkspace()} />
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">

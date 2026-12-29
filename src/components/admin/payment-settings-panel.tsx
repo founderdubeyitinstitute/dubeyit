@@ -78,9 +78,13 @@ const DEFAULT_FORM: PublicPaymentConfig = {
   bankAccountType: "Savings",
   bankBranch: "Thane West",
   razorpayEnabled: false,
+  cashfreeEnabled: false,
   razorpayServerConfigured: false,
   razorpayPublicKeyConfigured: false,
   razorpayReady: false,
+  cashfreeAvailable: false,
+  cashfreeMode: "sandbox",
+  cashfreeReady: false,
 };
 
 export function PaymentSettingsPanel() {
@@ -161,6 +165,7 @@ export function PaymentSettingsPanel() {
           bankAccountType: form.bankAccountType,
           bankBranch: form.bankBranch || "",
           razorpayEnabled: form.razorpayServerConfigured ? form.razorpayEnabled : false,
+          cashfreeEnabled: form.cashfreeAvailable ? form.cashfreeEnabled : false,
         }),
       });
       const d = await res.json();
@@ -189,6 +194,8 @@ export function PaymentSettingsPanel() {
   }
 
   const rzpReady = Boolean(form.razorpayServerConfigured && form.razorpayPublicKeyConfigured);
+  const cfAvailable = Boolean(form.cashfreeAvailable);
+  const cfModeLabel = form.cashfreeMode === "production" ? "Production" : "Sandbox";
 
   return (
     <Card className="border-indigo-200/80 shadow-sm">
@@ -201,11 +208,11 @@ export function PaymentSettingsPanel() {
             </div>
             <CardDescription className="mt-1">
               Saved directly in Firestore <code className="font-mono text-slate-800">settings/paymentConfig</code>.
-              Switch your UPI ID, Paytm/GPay Business QR, Savings → Current Account, or enable Razorpay anytime with zero code edits.
+              Switch your UPI ID, Paytm/GPay Business QR, Savings → Current Account, or enable Cashfree / Razorpay anytime with zero code edits.
             </CardDescription>
           </div>
           <Badge variant={form.activeMode === "UPI_DIRECT" ? "emerald" : "default"}>
-            Active Mode: {form.activeMode.replace("_", " ")}
+            Active Mode: {form.activeMode.replace(/_/g, " ")}
           </Badge>
         </div>
       </CardHeader>
@@ -217,7 +224,7 @@ export function PaymentSettingsPanel() {
             <Label className="text-xs font-bold uppercase tracking-wider text-slate-700">
               Active Checkout Mode
             </Label>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {(
                 [
                   {
@@ -226,14 +233,24 @@ export function PaymentSettingsPanel() {
                     desc: "Zero gateway fees · Dynamic amount-locked QR + UTR verification",
                   },
                   {
+                    id: "UPI_AND_CASHFREE",
+                    title: "Both (UPI + Cashfree)",
+                    desc: "Direct UPI QR alongside instant Cashfree Checkout v3",
+                  },
+                  {
+                    id: "CASHFREE",
+                    title: "Cashfree Only",
+                    desc: "UPI / Cards / NetBanking auto-verified via API & Webhook",
+                  },
+                  {
                     id: "BOTH",
-                    title: "Both (UPI + Razorpay)",
-                    desc: "Show Direct UPI QR alongside instant online Razorpay button",
+                    title: "Both (UPI + Gateways)",
+                    desc: "Direct UPI QR alongside enabled Cashfree / Razorpay checkout",
                   },
                   {
                     id: "RAZORPAY",
                     title: "Razorpay Only",
-                    desc: "Cards, UPI, NetBanking auto-verified via HMAC + Webhook",
+                    desc: "Dormant legacy gateway · auto-verified via HMAC + Webhook",
                   },
                 ] as Array<{ id: ActivePaymentMode; title: string; desc: string }>
               ).map((opt) => (
@@ -433,6 +450,65 @@ export function PaymentSettingsPanel() {
                 />
               </div>
             </div>
+          </div>
+
+          {/* Plug-and-Play Cashfree Payment Gateway Toggle */}
+          <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <CreditCard className="h-4 w-4 text-emerald-600" />
+                    Cashfree Payment Gateway (Hosted Checkout v3)
+                    {!cfAvailable ? <Lock className="h-3.5 w-3.5 text-amber-600" /> : null}
+                  </p>
+                  <Badge variant={cfAvailable ? (form.cashfreeMode === "production" ? "emerald" : "blue") : "amber"}>
+                    {cfAvailable ? `Configured (${cfModeLabel})` : "Env Keys Missing"}
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  Instant UPI, Cards &amp; NetBanking checkout via Cashfree PG API <code className="font-mono">2025-01-01</code> with automatic receipt PDF, Vault storage &amp; Gmail confirmation.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!cfAvailable}
+                  checked={Boolean(cfAvailable && form.cashfreeEnabled)}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, cashfreeEnabled: e.target.checked }))
+                  }
+                  className="h-4 w-4 accent-emerald-600 disabled:cursor-not-allowed"
+                />
+                <span className="text-xs font-bold text-slate-800">
+                  {cfAvailable
+                    ? form.cashfreeEnabled
+                      ? "Cashfree Enabled"
+                      : "Cashfree Disabled"
+                    : "Locked (Env Keys Missing)"}
+                </span>
+              </label>
+            </div>
+
+            {!cfAvailable ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  Gracefully locked so the app never crashes. Add these Vercel environment variables to activate Cashfree:
+                  <code className="block font-mono text-[10px] mt-1 text-amber-950">
+                    CASHFREE_CLIENT_ID · CASHFREE_CLIENT_SECRET · CASHFREE_ENV (sandbox | production)
+                  </code>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-emerald-700 flex items-center gap-1.5 font-medium">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Cashfree {cfModeLabel} credentials detected! Webhook endpoint:
+                <code className="font-mono text-[10px] bg-white/80 px-1.5 py-0.5 rounded border border-emerald-200">
+                  /api/payments/cashfree/webhook
+                </code>
+              </p>
+            )}
           </div>
 
           {/* Plug-and-Play Razorpay Toggle */}

@@ -19,10 +19,24 @@ export const publicSignupRoleSchema = z.enum([
   "partner",
 ]);
 
-export const paymentModeSchema = z.enum(["upi", "imps", "neft", "cash", "razorpay"]);
-export const activePaymentModeSchema = z.enum(["UPI_DIRECT", "RAZORPAY", "BOTH"]);
+export const paymentModeSchema = z.enum(["upi", "imps", "neft", "cash", "razorpay", "cashfree"]);
+export const activePaymentModeSchema = z.enum([
+  "UPI_DIRECT",
+  "CASHFREE",
+  "RAZORPAY",
+  "UPI_AND_CASHFREE",
+  "BOTH",
+]);
 export const bankAccountTypeSchema = z.enum(["Savings", "Current"]);
-export const upiAppNameSchema = z.enum(["GPay", "PhonePe", "Paytm", "Bank Transfer", "Cash", "Razorpay"]);
+export const upiAppNameSchema = z.enum([
+  "GPay",
+  "PhonePe",
+  "Paytm",
+  "Bank Transfer",
+  "Cash",
+  "Razorpay",
+  "Cashfree",
+]);
 
 export const paymentConfigSchema = z.object({
   activeMode: activePaymentModeSchema.default("UPI_DIRECT"),
@@ -54,6 +68,7 @@ export const paymentConfigSchema = z.object({
   bankAccountType: bankAccountTypeSchema.default("Savings"),
   bankBranch: z.string().trim().max(100).optional().default(""),
   razorpayEnabled: z.boolean().default(false),
+  cashfreeEnabled: z.boolean().default(false),
 });
 
 export function isValidTwelveDigitUtr(value: string): boolean {
@@ -105,7 +120,12 @@ export const paymentProofInputSchema = z
   })
   .refine(
     (data) => {
-      if (data.totalAmount <= 0 || data.paymentMode === "cash" || data.paymentMode === "razorpay") {
+      if (
+        data.totalAmount <= 0 ||
+        data.paymentMode === "cash" ||
+        data.paymentMode === "razorpay" ||
+        data.paymentMode === "cashfree"
+      ) {
         return true;
       }
       return /^\d{12}$/.test(data.transactionId.trim());

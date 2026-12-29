@@ -19,6 +19,13 @@ import { Badge } from "@/components/ui/badge";
 import { FileUploadField } from "@/components/onboarding/file-upload-field";
 import { useToast } from "@/components/ui/toast";
 import { formatINR } from "@/lib/utils";
+import {
+  isCashfreeModeAllowed,
+  isRazorpayModeAllowed,
+  isUpiDirectModeAllowed,
+  loadCashfreeScript,
+  verifyCashfreeOrder,
+} from "@/lib/cashfree-client";
 import type { PaymentMode, PublicPaymentConfig, UpiAppName } from "@/types";
 
 declare global {
@@ -81,6 +88,7 @@ interface SmartPaymentCheckoutProps {
   hideSubmitButton?: boolean;
   onSubmit?: (e: React.FormEvent) => void;
   onRazorpaySuccess?: (receipt: { receiptNumber: string; receiptUrl: string }) => void;
+  onCashfreeSuccess?: (receipt: { receiptNumber: string; receiptUrl: string }) => void;
   onCancel?: () => void;
 }
 
@@ -100,6 +108,7 @@ export function SmartPaymentCheckout({
   hideSubmitButton = false,
   onSubmit,
   onRazorpaySuccess,
+  onCashfreeSuccess,
   onCancel,
 }: SmartPaymentCheckoutProps) {
   const { toast } = useToast();
@@ -108,6 +117,8 @@ export function SmartPaymentCheckout({
   const [qrMode, setQrMode] = useState<"dynamic" | "custom">("dynamic");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [payingRzp, setPayingRzp] = useState(false);
+  const [payingCf, setPayingCf] = useState(false);
+  const [verifyingCf, setVerifyingCf] = useState(false);
 
   useEffect(() => {
     if (propConfig) {
@@ -171,18 +182,125 @@ export function SmartPaymentCheckout({
     }
   }
 
-  const showUpiDirect =
-    !config || config.activeMode === "UPI_DIRECT" || config.activeMode === "BOTH";
-
+  const showUpiDirect = isUpiDirectModeAllowed(config);
+  const showCashfreeButton = isCashfreeModeAllowed(config);
   const publicRzpKey =
     config?.razorpayKeyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "";
-  const showRazorpayButton = Boolean(
-    config &&
-      config.razorpayEnabled &&
-      config.razorpayReady &&
-      Boolean(publicRzpKey) &&
-      (config.activeMode === "RAZORPAY" || config.activeMode === "BOTH")
-  );
+  const showRazorpayButton = isRazorpayModeAllowed(config);
+
+  async function handleCashfreeCheckout() {
+    setPayingCf(true);
+    try {
+      const returnPath =
+        typeof window !== "undefined" ? window.location.pathname : "/portal";
+
+      const orderRes = await fetch("/api/payments/cashfree/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          purpose,
+          billingPlanId,
+          installmentId,
+          itemTitle,
+          returnPath,
+        }),
+      });
+      const orderData = await orderRes.json();
+      if (!orderRes.ok || !orderData.paymentSessionId || !orderData.orderId) {
+        toast({
+          title: "Online checkout unavailable",
+          description: orderData.error || "Please use Direct UPI QR below.",
+          kind: "error",
+        });
+        return;
+      }
+
+      const loaded = await loadCashfreeScript();
+      if (!loaded || !window.Cashfree) {
+        toast({
+          title: "Could not load Cashfree checkout",
+          description: "Please check your internet connection or use Direct UPI QR.",
+          kind: "error",
+        });
+        return;
+      }
+
+      const cashfree = window.Cashfree({
+        mode: orderData.mode === "production" ? "production" : "sandbox",
+      });
+
+      const result = await cashfree.checkout({
+        paymentSessionId: orderData.paymentSessionId,
+        redirectTarget: "_modal",
+      });
+
+      if (result.error) {
+        // Still verify server-side in case payment actually went through before modal error
+        const fallbackCheck = await verifyCashfreeOrder(orderData.orderId);
+        if (fallbackCheck.ok && fallbackCheck.status === "PAID" && fallbackCheck.receiptNumber) {
+          const receipt = {
+            receiptNumber: fallbackCheck.receiptNumber,
+            receiptUrl: fallbackCheck.receiptUrl || `/api/receipts/${fallbackCheck.receiptNumber}`,
+          };
+          toast({
+            title: "Payment Verified Automatically!",
+            description: `Official Receipt ${receipt.receiptNumber} generated & emailed.`,
+            kind: "success",
+          });
+          (onCashfreeSuccess || onRazorpaySuccess)?.(receipt);
+          return;
+        }
+        toast({
+          title: "Checkout closed or failed",
+          description: result.error.message || "Payment was not completed.",
+          kind: "error",
+        });
+        return;
+      }
+
+      // Whenever paymentDetails is returned or modal closes after attempt, verify server-side
+      if (result.paymentDetails || !result.redirect) {
+        setVerifyingCf(true);
+        try {
+          const verifyData = await verifyCashfreeOrder(orderData.orderId);
+          if (!verifyData.ok) {
+            toast({
+              title: "Verification failed",
+              description: verifyData.error || "Contact support with your Order ID.",
+              kind: "error",
+            });
+            return;
+          }
+          if (verifyData.status === "PAID" && verifyData.receiptNumber) {
+            const receipt = {
+              receiptNumber: verifyData.receiptNumber,
+              receiptUrl: verifyData.receiptUrl || `/api/receipts/${verifyData.receiptNumber}`,
+            };
+            toast({
+              title: "Payment Verified Automatically!",
+              description: `Official Receipt ${receipt.receiptNumber} generated & emailed.`,
+              kind: "success",
+            });
+            (onCashfreeSuccess || onRazorpaySuccess)?.(receipt);
+          } else {
+            toast({
+              title: "Payment Pending Confirmation",
+              description:
+                "If money was debited, your receipt will be issued automatically once your bank confirms.",
+              kind: "info",
+            });
+          }
+        } finally {
+          setVerifyingCf(false);
+        }
+      }
+    } catch {
+      toast({ title: "Checkout connection error", kind: "error" });
+    } finally {
+      setPayingCf(false);
+    }
+  }
 
   async function handleRazorpayCheckout() {
     setPayingRzp(true);
@@ -271,6 +389,41 @@ export function SmartPaymentCheckout({
 
   const formContent = (
     <div className="space-y-4">
+      {/* Cashfree Hosted Checkout v3 Instant Online Button */}
+      {showCashfreeButton ? (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold text-emerald-950">Instant Automated Verification</p>
+              <p className="text-[11px] text-emerald-900/80">
+                Receipt PDF, Lifetime Vault storage &amp; Gmail confirmation are issued automatically in seconds.
+              </p>
+            </div>
+            <Badge variant="emerald">
+              UPI / Cards / NetBanking
+              {config?.cashfreeMode === "sandbox" ? " · Sandbox" : ""}
+            </Badge>
+          </div>
+          <Button
+            type="button"
+            variant="emerald"
+            size="lg"
+            disabled={payingCf || verifyingCf}
+            onClick={() => void handleCashfreeCheckout()}
+            className="w-full h-11"
+          >
+            {payingCf || verifyingCf ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <CreditCard className="h-4 w-4" />
+            )}
+            {verifyingCf
+              ? "Verifying Payment with Bank..."
+              : `Pay Online Instantly (UPI / Cards / NetBanking) · ${formatINR(amount)}`}
+          </Button>
+        </div>
+      ) : null}
+
       {/* Razorpay Instant Online Button (ONLY rendered when enabled & keys present) */}
       {showRazorpayButton ? (
         <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5">
